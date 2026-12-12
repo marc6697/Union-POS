@@ -68,6 +68,9 @@ export type BusinessFormData = Omit<Business, 'id' | 'created_at' | 'updated_at'
 // ─── POS / Transaction Types ──────────────────────────────────────────────────
 
 export type ItemType = 'product' | 'service'
+export type CommissionType = 'percent' | 'amount'
+export type CommissionBase = 'gross' | 'net'
+export type StaffRole = 'primary' | 'assistant'
 
 export interface ProductItem {
   id: string
@@ -84,6 +87,13 @@ export interface ProductItem {
   track_stock: boolean
   stock: number
   has_commission: boolean
+  commission_type?: CommissionType | null
+  commission_value?: number | null
+  commission_split_2_primary?: number | null
+  commission_split_2_assistant?: number | null
+  commission_split_3_primary?: number | null
+  commission_split_3_assistant_1?: number | null
+  commission_split_3_assistant_2?: number | null
   is_active: boolean
   deleted_at?: string | null
   created_at: string
@@ -105,6 +115,16 @@ export type ProductFormData = {
   is_active: boolean
 }
 
+export interface ProductCommissionConfigPayload {
+  commission_type: CommissionType
+  commission_value: number
+  commission_split_2_primary: number
+  commission_split_2_assistant: number
+  commission_split_3_primary: number
+  commission_split_3_assistant_1: number
+  commission_split_3_assistant_2: number
+}
+
 export interface Product {
   id: string
   name: string
@@ -119,6 +139,7 @@ export type PaymentMethod = 'cash' | 'qris' | 'card'
 export type TransactionStatus = 'completed' | 'voided'
 
 export interface CartItem {
+  cartId: string
   product: ProductItem
   quantity: number
   discount_type?: DiscountType | null
@@ -132,6 +153,8 @@ export interface TransactionItemStaff {
   business_id: string
   staff_id?: string | null
   staff_name_snapshot: string
+  staff_role?: StaffRole | null
+  share_percent?: number | null
   commission_type?: string | null
   commission_rate?: number | null
   commission_amount?: number | null
@@ -200,8 +223,40 @@ export interface BusinessSettings {
   tax_enabled: boolean
   tax_rate: number
   receipt_footer?: string | null
+  commission_base: CommissionBase
   created_at: string
   updated_at: string
+}
+
+export interface CommissionEntry {
+  id: string
+  transaction_id: string
+  invoice_no: string
+  transaction_date: string
+  transaction_item_id: string
+  product_name: string
+  product_type: ItemType
+  quantity: number
+  unit_price: number
+  line_total: number
+  staff_id: string | null
+  staff_name_snapshot: string
+  staff_role: StaffRole
+  share_percent: number
+  commission_type: CommissionType | null
+  commission_rate: number | null
+  commission_amount: number
+}
+
+export interface StaffCommissionSummary {
+  staff_key: string
+  staff_id: string | null
+  staff_name: string
+  primary_count: number
+  assistant_count: number
+  total_jobs: number
+  total_commission: number
+  entries: CommissionEntry[]
 }
 
 export interface CreateTransactionItemPayload {

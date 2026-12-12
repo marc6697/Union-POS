@@ -5,6 +5,8 @@ import AdminDashboard from './pages/admin/AdminDashboard'
 import POSPage from './pages/pos/POSPage'
 import ProductsPage from './pages/pos/ProductsPage'
 import ReportsPage from './pages/pos/ReportsPage'
+import SalesReportPage from './pages/pos/reports/SalesReportPage'
+import CommissionReportPage from './pages/pos/reports/CommissionReportPage'
 import CustomersPage from './pages/pos/CustomersPage'
 import StaffPage from './pages/pos/StaffPage'
 import CommissionsPage from './pages/pos/CommissionsPage'
@@ -44,8 +46,8 @@ export default function App() {
           <Route path="/pos/transactions/:id" element={<TransactionDetailPage />} />
           <Route path="/pos/products" element={<ProductsPage />} />
           <Route path="/pos/reports" element={<ReportsPage />} />
+          <Route path="/pos/reports/sales" element={<SalesReportPage />} />
           <Route path="/pos/customers" element={<CustomersPage />} />
-          <Route path="/pos/commissions" element={<CommissionsPage />} />
           <Route path="/pos/settings" element={<SettingsPage />} />
           <Route path="/pos/settings/profile" element={<BusinessProfilePage />} />
           <Route path="/pos/settings/receipt" element={<ReceiptSettingsPage />} />
@@ -55,6 +57,8 @@ export default function App() {
         {/* Owner only */}
         <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
           <Route path="/pos/staff" element={<StaffPage />} />
+          <Route path="/pos/commissions" element={<CommissionsPage />} />
+          <Route path="/pos/reports/commissions" element={<CommissionReportPage />} />
         </Route>
 
         {/* Default redirect to login */}

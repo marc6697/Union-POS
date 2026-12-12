@@ -1,5 +1,9 @@
 import { supabase } from '../supabase'
-import type { ProductItem, ProductFormData } from '../../types'
+import type {
+  ProductItem,
+  ProductFormData,
+  ProductCommissionConfigPayload,
+} from '../../types'
 
 const TABLE = 'products'
 
@@ -93,6 +97,32 @@ export async function updateProduct(
   const { data, error } = await supabase
     .from(TABLE)
     .update(payload)
+    .eq('id', id)
+    .select()
+    .single()
+
+  if (error) throw new Error(error.message)
+  return data as ProductItem
+}
+
+/**
+ * Menyimpan konfigurasi besaran komisi & bobot pembagian 1-3 orang untuk satu menu (khusus Owner).
+ */
+export async function updateProductCommissionConfig(
+  id: string,
+  config: ProductCommissionConfigPayload,
+): Promise<ProductItem> {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .update({
+      commission_type: config.commission_type,
+      commission_value: Number(config.commission_value),
+      commission_split_2_primary: Number(config.commission_split_2_primary),
+      commission_split_2_assistant: Number(config.commission_split_2_assistant),
+      commission_split_3_primary: Number(config.commission_split_3_primary),
+      commission_split_3_assistant_1: Number(config.commission_split_3_assistant_1),
+      commission_split_3_assistant_2: Number(config.commission_split_3_assistant_2),
+    })
     .eq('id', id)
     .select()
     .single()

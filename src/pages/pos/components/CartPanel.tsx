@@ -41,10 +41,11 @@ interface CartPanelProps {
   taxRate: number
   customer: Customer | null
   onSelectCustomer: (customer: Customer | null) => void
-  onUpdateQty: (productId: string, delta: number) => void
-  onRemoveFromCart: (productId: string) => void
-  onUpdateItemDiscount: (productId: string, type: DiscountType | null, value: number) => void
-  onUpdateItemStaff: (productId: string, staffId: string | null) => void
+  onUpdateQty: (cartId: string, delta: number) => void
+  onRemoveFromCart: (cartId: string) => void
+  onSplitLine: (cartId: string) => void
+  onUpdateItemDiscount: (cartId: string, type: DiscountType | null, value: number) => void
+  onUpdateItemStaff: (cartId: string, staffIds: string[]) => void
   orderDiscountType: DiscountType | null
   orderDiscountValue: number
   onUpdateOrderDiscount: (type: DiscountType | null, value: number) => void
@@ -69,6 +70,7 @@ export default function CartPanel({
   onSelectCustomer,
   onUpdateQty,
   onRemoveFromCart,
+  onSplitLine,
   onUpdateItemDiscount,
   onUpdateItemStaff,
   orderDiscountType,
@@ -85,7 +87,7 @@ export default function CartPanel({
 }: CartPanelProps) {
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [isOrderDiscountModalOpen, setIsOrderDiscountModalOpen] = useState(false)
-  const [editingItem, setEditingItem] = useState<CartItem | null>(null)
+  const [editingCartId, setEditingCartId] = useState<string | null>(null)
 
   // 1. Preview calculation mirroring Section 2.6
   const calcResult = calculateTransactionPreview({
@@ -247,12 +249,13 @@ export default function CartPanel({
             <div className="space-y-2">
               {cart.map((item, idx) => (
                 <CartItemRow
-                  key={item.product.id}
+                  key={item.cartId}
                   item={item}
                   staffList={staffList}
-                  onUpdateQty={(delta) => onUpdateQty(item.product.id, delta)}
-                  onRemove={() => onRemoveFromCart(item.product.id)}
-                  onOpenEdit={() => setEditingItem(item)}
+                  onUpdateQty={(delta) => onUpdateQty(item.cartId, delta)}
+                  onRemove={() => onRemoveFromCart(item.cartId)}
+                  onSplitLine={() => onSplitLine(item.cartId)}
+                  onOpenEdit={() => setEditingCartId(item.cartId)}
                   lineCalculation={calcResult.lines[idx]}
                 />
               ))}
@@ -463,14 +466,14 @@ export default function CartPanel({
 
       {/* Modal Atur Staf & Diskon Item */}
       <EditCartItemModal
-        isOpen={Boolean(editingItem)}
-        onClose={() => setEditingItem(null)}
-        item={cart.find((c) => c.product.id === editingItem?.product.id) || null}
+        isOpen={Boolean(editingCartId)}
+        onClose={() => setEditingCartId(null)}
+        item={cart.find((c) => c.cartId === editingCartId) || null}
         staffList={staffList}
-        onSave={(staffId, discType, discVal) => {
-          if (!editingItem) return
-          onUpdateItemStaff(editingItem.product.id, staffId)
-          onUpdateItemDiscount(editingItem.product.id, discType, discVal)
+        onSave={(staffIds, discType, discVal) => {
+          if (!editingCartId) return
+          onUpdateItemStaff(editingCartId, staffIds)
+          onUpdateItemDiscount(editingCartId, discType, discVal)
         }}
       />
 

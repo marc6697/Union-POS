@@ -7,6 +7,7 @@ import {
   Package,
   Wrench,
   AlertCircle,
+  AlertTriangle,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -14,7 +15,7 @@ import { useAuthStore } from '../../store/authStore'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import Modal from '../../components/ui/Modal'
-import { formatIDR } from '../../lib/utils'
+import { formatIDR, generateId } from '../../lib/utils'
 import type {
   ProductItem,
   CartItem,
@@ -30,6 +31,7 @@ import { fetchActiveStaff } from '../../lib/services/staffService'
 import { getBusinessSettings } from '../../lib/services/settingsService'
 import { createTransaction } from '../../lib/services/transactionService'
 import { calculateTransactionPreview } from '../../lib/transactionCalculation'
+import { isProductBlockedByUnconfiguredCommission } from '../../lib/commissionCalculation'
 import POSHeader from '../../components/POSHeader'
 import NavigationDrawer from '../../components/NavigationDrawer'
 import { useBusinessName } from '../../hooks/useBusinessName'
@@ -163,27 +165,40 @@ export default function POSPage() {
   })
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0)
+  const missingStaffItems = cart.filter(
+    (c) => c.product.has_commission && (!c.staff_ids || c.staff_ids.length === 0),
+  )
 
   // ── Cart Handlers ─────────────────────────────────────────────────────────
   const addToCart = (product: ProductItem) => {
-    const existing = cart.find((c) => c.product.id === product.id)
-    const currentQty = existing ? existing.quantity : 0
+    if (isProductBlockedByUnconfiguredCommission(product)) {
+      toast.warning(
+        `Komisi & bobot "${product.name}" belum diatur oleh Owner di menu Komisi dan tidak dapat masuk ke keranjang.`,
+      )
+      return
+    }
 
-    if (product.type === 'product' && product.track_stock && currentQty >= product.stock) {
+    const currentTotalQty = cart
+      .filter((c) => c.product.id === product.id)
+      .reduce((sum, c) => sum + c.quantity, 0)
+
+    if (product.type === 'product' && product.track_stock && currentTotalQty >= product.stock) {
       toast.error(`Stok ${product.name} tidak mencukupi (sisa ${product.stock})`)
       return
     }
 
     setCart((prev) => {
-      const exists = prev.find((c) => c.product.id === product.id)
-      if (exists) {
-        return prev.map((c) =>
-          c.product.id === product.id ? { ...c, quantity: c.quantity + 1 } : c,
+      // Gabung ke baris terakhir dengan produk sama jika ada, atau buat baris baru
+      const existingIdx = prev.findIndex((c) => c.product.id === product.id)
+      if (existingIdx !== -1) {
+        return prev.map((c, idx) =>
+          idx === existingIdx ? { ...c, quantity: c.quantity + 1 } : c,
         )
       }
       return [
         ...prev,
         {
+          cartId: generateId(),
           product,
           quantity: 1,
           discount_type: 'percent',
@@ -195,25 +210,25 @@ export default function POSPage() {
     toast.success(`${product.name} ditambahkan`, { duration: 1200 })
   }
 
-  const updateQty = (productId: string, delta: number) => {
+  const updateQty = (cartId: string, delta: number) => {
     setCart((prev) => {
+      const target = prev.find((c) => c.cartId === cartId)
+      if (!target) return prev
+
+      if (delta > 0 && target.product.type === 'product' && target.product.track_stock) {
+        const totalProductQty = prev
+          .filter((c) => c.product.id === target.product.id)
+          .reduce((sum, c) => sum + c.quantity, 0)
+        if (totalProductQty + delta > target.product.stock) {
+          toast.error(
+            `Stok ${target.product.name} tidak mencukupi (maks. ${target.product.stock})`,
+          )
+          return prev
+        }
+      }
+
       const next = prev
-        .map((c) => {
-          if (c.product.id === productId) {
-            const newQty = c.quantity + delta
-            if (
-              delta > 0 &&
-              c.product.type === 'product' &&
-              c.product.track_stock &&
-              newQty > c.product.stock
-            ) {
-              toast.error(`Stok ${c.product.name} tidak mencukupi (maks. ${c.product.stock})`)
-              return c
-            }
-            return { ...c, quantity: newQty }
-          }
-          return c
-        })
+        .map((c) => (c.cartId === cartId ? { ...c, quantity: c.quantity + delta } : c))
         .filter((c) => c.quantity > 0)
 
       // Jika seluruh keranjang kosong, bersihkan diskon nota & data transaksi
@@ -228,9 +243,36 @@ export default function POSPage() {
     })
   }
 
-  const removeFromCart = (productId: string) => {
+  const splitCartLine = (cartId: string) => {
     setCart((prev) => {
-      const next = prev.filter((c) => c.product.id !== productId)
+      const idx = prev.findIndex((c) => c.cartId === cartId)
+      if (idx === -1) return prev
+      const target = prev[idx]
+      if (target.quantity <= 1) return prev
+
+      const updatedTarget: CartItem = {
+        ...target,
+        quantity: target.quantity - 1,
+      }
+      const newLine: CartItem = {
+        cartId: generateId(),
+        product: target.product,
+        quantity: 1,
+        discount_type: 'percent',
+        discount_value: 0,
+        staff_ids: [],
+      }
+
+      const next = [...prev]
+      next.splice(idx, 1, updatedTarget, newLine)
+      return next
+    })
+    toast.success('Baris item dipisah — silakan pilih staf berbeda', { duration: 1800 })
+  }
+
+  const removeFromCart = (cartId: string) => {
+    setCart((prev) => {
+      const next = prev.filter((c) => c.cartId !== cartId)
 
       // Jika seluruh item telah dihapus, reset diskon nota dan data transaksi
       if (next.length === 0) {
@@ -245,26 +287,22 @@ export default function POSPage() {
   }
 
   const updateItemDiscount = (
-    productId: string,
+    cartId: string,
     type: DiscountType | null,
     value: number,
   ) => {
     setCart((prev) =>
       prev.map((c) =>
-        c.product.id === productId
+        c.cartId === cartId
           ? { ...c, discount_type: type, discount_value: value }
           : c,
       ),
     )
   }
 
-  const updateItemStaff = (productId: string, staffId: string | null) => {
+  const updateItemStaff = (cartId: string, staffIds: string[]) => {
     setCart((prev) =>
-      prev.map((c) =>
-        c.product.id === productId
-          ? { ...c, staff_ids: staffId ? [staffId] : [] }
-          : c,
-      ),
+      prev.map((c) => (c.cartId === cartId ? { ...c, staff_ids: staffIds } : c)),
     )
   }
 
@@ -413,9 +451,13 @@ export default function POSPage() {
             /* Grid Produk */
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {filteredProducts.map((product) => {
-                const inCart = cart.find((c) => c.product.id === product.id)
+                const inCartQty = cart
+                  .filter((c) => c.product.id === product.id)
+                  .reduce((sum, c) => sum + c.quantity, 0)
                 const isOutOfStock =
                   product.type === 'product' && product.track_stock && Number(product.stock) <= 0
+                const isCommissionUnconfigured =
+                  isProductBlockedByUnconfiguredCommission(product)
 
                 return (
                   <button
@@ -426,7 +468,9 @@ export default function POSPage() {
                     className={`bg-white rounded-2xl border-2 p-4 text-left transition-all active:scale-[0.98] shadow-xs flex flex-col justify-between cursor-pointer ${
                       isOutOfStock
                         ? 'opacity-60 cursor-not-allowed border-slate-200 bg-slate-50'
-                        : inCart
+                        : isCommissionUnconfigured
+                        ? 'border-amber-300 bg-amber-50/30 hover:border-amber-400'
+                        : inCartQty > 0
                         ? 'border-indigo-500 bg-indigo-50/20 shadow-indigo-100'
                         : 'border-slate-200 hover:border-indigo-300'
                     }`}
@@ -457,6 +501,10 @@ export default function POSPage() {
                               Stok: {product.stock}
                             </span>
                           )
+                        ) : isCommissionUnconfigured ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                            Bobot Belum Diatur
+                          </span>
                         ) : product.type === 'service' ? (
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                             Jasa
@@ -482,9 +530,9 @@ export default function POSPage() {
                       <p className="text-sm font-bold text-indigo-600">
                         {formatIDR(Number(product.selling_price))}
                       </p>
-                      {inCart && (
+                      {inCartQty > 0 && (
                         <span className="inline-flex items-center gap-1 bg-indigo-100 text-indigo-700 text-xs font-semibold px-2 py-0.5 rounded-full">
-                          <Plus size={10} /> {inCart.quantity}
+                          <Plus size={10} /> {inCartQty}
                         </span>
                       )}
                     </div>
@@ -542,6 +590,7 @@ export default function POSPage() {
             onSelectCustomer={setSelectedCustomer}
             onUpdateQty={updateQty}
             onRemoveFromCart={removeFromCart}
+            onSplitLine={splitCartLine}
             onUpdateItemDiscount={updateItemDiscount}
             onUpdateItemStaff={updateItemStaff}
             orderDiscountType={orderDiscountType}
@@ -588,6 +637,7 @@ export default function POSPage() {
               onSelectCustomer={setSelectedCustomer}
               onUpdateQty={updateQty}
               onRemoveFromCart={removeFromCart}
+              onSplitLine={splitCartLine}
               onUpdateItemDiscount={updateItemDiscount}
               onUpdateItemStaff={updateItemStaff}
               orderDiscountType={orderDiscountType}
@@ -646,7 +696,7 @@ export default function POSPage() {
               onClick={() => setIsConfirmModalOpen(false)}
               disabled={isProcessing}
             >
-              Periksa Kembali
+              {missingStaffItems.length > 0 ? 'Kembali Pilih Staf' : 'Periksa Kembali'}
             </Button>
             <Button
               type="button"
@@ -655,20 +705,36 @@ export default function POSPage() {
               onClick={executeCheckout}
               isLoading={isProcessing}
             >
-              Ya, Sudah Benar
+              {missingStaffItems.length > 0 ? 'Tetap Lanjut Bayar' : 'Ya, Sudah Benar'}
             </Button>
           </div>
         }
       >
         <div className="space-y-3">
-          <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-center">
-            <p className="text-sm font-bold text-slate-800">
-              Apakah data yang dimasukkan sudah benar?
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Periksa kembali pelanggan, jumlah item, dan nominal tagihan sebelum memproses transaksi.
-            </p>
-          </div>
+          {missingStaffItems.length > 0 ? (
+            <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
+              <div className="flex items-center gap-2 text-amber-800 font-bold text-xs">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                <span>Staf pelaksana belum dipilih!</span>
+              </div>
+              <p className="text-xs text-amber-800/90 leading-relaxed">
+                Item berkomisi berikut belum memiliki staf pelaksana (komisi tidak akan tercatat):{' '}
+                <strong className="font-semibold">
+                  {missingStaffItems.map((i) => i.product.name).join(', ')}
+                </strong>
+                .
+              </p>
+            </div>
+          ) : (
+            <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-center">
+              <p className="text-sm font-bold text-slate-800">
+                Apakah data yang dimasukkan sudah benar?
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Periksa kembali pelanggan, jumlah item, dan nominal tagihan sebelum memproses transaksi.
+              </p>
+            </div>
+          )}
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 text-xs">
             <div className="flex justify-between text-slate-600">

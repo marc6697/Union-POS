@@ -60,6 +60,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Komisi',
     icon: Percent,
     path: '/pos/commissions',
+    ownerOnly: true,
   },
   {
     label: 'Pengaturan',
@@ -139,7 +140,8 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
             const Icon = item.icon
             const isActive =
               location.pathname === item.path ||
-              (item.path === '/pos/settings' && location.pathname.startsWith('/pos/settings/'))
+              (item.path === '/pos/settings' && location.pathname.startsWith('/pos/settings/')) ||
+              (item.path === '/pos/reports' && location.pathname.startsWith('/pos/reports/'))
             return (
               <button
                 key={item.path}

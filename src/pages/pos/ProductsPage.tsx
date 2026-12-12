@@ -16,6 +16,7 @@ import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import Modal from '../../components/ui/Modal'
 import { formatIDR } from '../../lib/utils'
+import { isCommissionSetupComplete } from '../../lib/commissionCalculation'
 import { toast } from 'sonner'
 import type { ProductItem, ProductFormData, ItemType } from '../../types'
 import POSHeader from '../../components/POSHeader'
@@ -359,12 +360,12 @@ function ProductFormModal({
           </div>
         )}
 
-        {/* Pengaturan Komisi (Persiapan Fitur Masa Depan) */}
+        {/* Checklist Komisi (Besaran & Bobot Diatur di Menu Komisi) */}
         <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
-          <div>
+          <div className="pr-3">
             <p className="text-xs font-semibold text-slate-800">Termasuk Komisi Penjualan</p>
             <p className="text-[11px] text-slate-500">
-              Tandai apakah item ini dapat memberikan komisi kepada staf
+              Besaran komisi dan bobot pembagian 1–3 orang diatur di menu Komisi.
             </p>
           </div>
           <input
@@ -374,7 +375,7 @@ function ProductFormModal({
             onChange={(e) =>
               setForm((prev) => ({ ...prev, has_commission: e.target.checked }))
             }
-            className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 cursor-pointer"
+            className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 cursor-pointer shrink-0"
           />
         </div>
 
@@ -491,6 +492,7 @@ export default function ProductsPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const businessId = user?.business_id
+  const isOwner = user?.role === 'owner' || user?.role === 'superadmin'
 
   // ── Fetch Products ──────────────────────────────────────────────────────────
   const loadProducts = useCallback(async () => {
@@ -767,11 +769,25 @@ export default function ProductsPage() {
                             </div>
                             <div>
                               <p className="font-semibold text-slate-900 leading-tight">{p.name}</p>
-                              <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
+                              <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5 flex-wrap">
                                 {p.sku && <span>SKU: {p.sku}</span>}
                                 {p.sku && p.barcode && <span>•</span>}
                                 {p.barcode && <span>Barcode: {p.barcode}</span>}
                                 {p.brand && <span>({p.brand})</span>}
+                                {isOwner && p.has_commission && (
+                                  isCommissionSetupComplete(p) ? (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                                      Komisi{' '}
+                                      {p.commission_type === 'amount'
+                                        ? formatIDR(Number(p.commission_value))
+                                        : `${Number(p.commission_value)}%`}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">
+                                      Komisi Belum Diatur
+                                    </span>
+                                  )
+                                )}
                               </div>
                             </div>
                           </div>

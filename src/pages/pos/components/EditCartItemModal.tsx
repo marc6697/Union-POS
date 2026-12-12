@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { User, Tag, Percent, DollarSign, Trash2 } from 'lucide-react'
+import { User, Users, Tag, Percent, DollarSign, Trash2, Plus, X } from 'lucide-react'
 import Modal from '../../../components/ui/Modal'
 import Button from '../../../components/ui/Button'
 import type { CartItem, UserProfile, DiscountType } from '../../../types'
@@ -10,7 +10,11 @@ interface EditCartItemModalProps {
   onClose: () => void
   item: CartItem | null
   staffList: UserProfile[]
-  onSave: (staffId: string | null, discountType: DiscountType | null, discountValue: number) => void
+  onSave: (
+    staffIds: string[],
+    discountType: DiscountType | null,
+    discountValue: number,
+  ) => void
 }
 
 export default function EditCartItemModal({
@@ -20,14 +24,29 @@ export default function EditCartItemModal({
   staffList,
   onSave,
 }: EditCartItemModalProps) {
-  const [selectedStaffId, setSelectedStaffId] = useState<string>('')
+  const [primaryStaffId, setPrimaryStaffId] = useState<string>('')
+  const [assistant1Id, setAssistant1Id] = useState<string>('')
+  const [assistant2Id, setAssistant2Id] = useState<string>('')
+  const [showAssistant1, setShowAssistant1] = useState<boolean>(false)
+  const [showAssistant2, setShowAssistant2] = useState<boolean>(false)
+
   const [discountType, setDiscountType] = useState<DiscountType>('percent')
   const [discountValue, setDiscountValue] = useState<number>(0)
 
   // Sinkronisasi state lokal saat modal dibuka untuk item tertentu
   useEffect(() => {
     if (isOpen && item) {
-      setSelectedStaffId(item.staff_ids?.[0] || '')
+      const ids = item.staff_ids ?? []
+      const p = ids[0] || ''
+      const a1 = ids[1] || ''
+      const a2 = ids[2] || ''
+
+      setPrimaryStaffId(p)
+      setAssistant1Id(a1)
+      setAssistant2Id(a2)
+      setShowAssistant1(Boolean(a1 || a2))
+      setShowAssistant2(Boolean(a2))
+
       setDiscountType(item.discount_type || 'percent')
       setDiscountValue(item.discount_value ?? 0)
     }
@@ -50,18 +69,78 @@ export default function EditCartItemModal({
   }
   const previewLineTotal = Math.max(0, lineSubtotal - previewDiscountAmount)
 
+  const handlePrimaryChange = (newPrimaryId: string) => {
+    setPrimaryStaffId(newPrimaryId)
+    if (!newPrimaryId) {
+      setAssistant1Id('')
+      setAssistant2Id('')
+      setShowAssistant1(false)
+      setShowAssistant2(false)
+      return
+    }
+    if (assistant1Id === newPrimaryId) setAssistant1Id('')
+    if (assistant2Id === newPrimaryId) setAssistant2Id('')
+  }
+
+  const handleAssistant1Change = (newA1Id: string) => {
+    setAssistant1Id(newA1Id)
+    if (newA1Id && assistant2Id === newA1Id) {
+      setAssistant2Id('')
+    }
+  }
+
+  const handleAddAssistantSlot = () => {
+    if (!showAssistant1) {
+      setShowAssistant1(true)
+    } else if (!showAssistant2) {
+      setShowAssistant2(true)
+    }
+  }
+
+  const handleRemoveAssistant1 = () => {
+    // Geser asisten 2 ke slot 1 jika ada
+    if (showAssistant2) {
+      setAssistant1Id(assistant2Id)
+      setAssistant2Id('')
+      setShowAssistant2(false)
+    } else {
+      setAssistant1Id('')
+      setShowAssistant1(false)
+    }
+  }
+
+  const handleRemoveAssistant2 = () => {
+    setAssistant2Id('')
+    setShowAssistant2(false)
+  }
+
   const handleApply = () => {
-    const finalStaffId = selectedStaffId.trim() ? selectedStaffId : null
+    const orderedStaffIds = [
+      primaryStaffId.trim(),
+      showAssistant1 ? assistant1Id.trim() : '',
+      showAssistant2 ? assistant2Id.trim() : '',
+    ].filter(Boolean)
+
+    // Pastikan tidak ada duplikat
+    const uniqueStaffIds = Array.from(new Set(orderedStaffIds)).slice(0, 3)
+
     const finalDiscountType = discountValue > 0 ? discountType : null
     const finalDiscountValue = discountValue > 0 ? discountValue : 0
 
-    onSave(finalStaffId, finalDiscountType, finalDiscountValue)
+    onSave(uniqueStaffIds, finalDiscountType, finalDiscountValue)
     onClose()
   }
 
   const handleResetDiscount = () => {
     setDiscountValue(0)
   }
+
+  const assistant1Options = staffList.filter(
+    (s) => s.id !== primaryStaffId && s.id !== assistant2Id,
+  )
+  const assistant2Options = staffList.filter(
+    (s) => s.id !== primaryStaffId && s.id !== assistant1Id,
+  )
 
   return (
     <Modal
@@ -86,32 +165,35 @@ export default function EditCartItemModal({
           <div className="min-w-0 pr-2">
             <h4 className="text-sm font-bold text-slate-900 truncate">{item.product.name}</h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              {formatIDR(unitPrice)} × {item.quantity} {item.product.type === 'service' ? 'layanan' : item.product.unit || 'pcs'}
+              {formatIDR(unitPrice)} × {item.quantity}{' '}
+              {item.product.type === 'service' ? 'layanan' : item.product.unit || 'pcs'}
             </p>
           </div>
           <div className="text-right shrink-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
               Subtotal
             </span>
-            <span className="text-sm font-bold text-slate-800">
-              {formatIDR(lineSubtotal)}
-            </span>
+            <span className="text-sm font-bold text-slate-800">{formatIDR(lineSubtotal)}</span>
           </div>
         </div>
 
-        {/* ── BAGIAN 1: STAF PELAKSANA ────────────────────────────────────── */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-            <User size={14} className="text-indigo-600" />
-            <span>Staf Pelaksana</span>
-          </label>
-          <p className="text-[11px] text-slate-500">
-            Tugaskan staf yang mengerjakan layanan atau melayani item ini (opsional untuk perhitungan komisi).
-          </p>
+        {/* ── BAGIAN 1: STAF PELAKSANA (UTAMA + MAKS 2 ASISTEN) ───────────── */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <User size={14} className="text-indigo-600" />
+              <span>Handler Utama</span>
+            </label>
+            {item.product.has_commission && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Item Berkomisi
+              </span>
+            )}
+          </div>
 
           <select
-            value={selectedStaffId}
-            onChange={(e) => setSelectedStaffId(e.target.value)}
+            value={primaryStaffId}
+            onChange={(e) => handlePrimaryChange(e.target.value)}
             className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 shadow-2xs"
           >
             <option value="">-- Tanpa Staf Pelaksana --</option>
@@ -121,6 +203,80 @@ export default function EditCartItemModal({
               </option>
             ))}
           </select>
+
+          {/* Slot Asisten 1 */}
+          {primaryStaffId && showAssistant1 && (
+            <div className="space-y-1 pl-3 border-l-2 border-indigo-200">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                  <Users size={12} className="text-indigo-500" />
+                  <span>Asisten 1</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleRemoveAssistant1}
+                  className="text-[11px] text-slate-400 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  <X size={12} /> Hapus
+                </button>
+              </div>
+              <select
+                value={assistant1Id}
+                onChange={(e) => handleAssistant1Change(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 shadow-2xs"
+              >
+                <option value="">-- Pilih Asisten 1 --</option>
+                {assistant1Options.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name} {s.position ? `(${s.position})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Slot Asisten 2 */}
+          {primaryStaffId && showAssistant2 && (
+            <div className="space-y-1 pl-3 border-l-2 border-indigo-200">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                  <Users size={12} className="text-indigo-500" />
+                  <span>Asisten 2</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleRemoveAssistant2}
+                  className="text-[11px] text-slate-400 hover:text-red-600 inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  <X size={12} /> Hapus
+                </button>
+              </div>
+              <select
+                value={assistant2Id}
+                onChange={(e) => setAssistant2Id(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 shadow-2xs"
+              >
+                <option value="">-- Pilih Asisten 2 --</option>
+                {assistant2Options.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name} {s.position ? `(${s.position})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Tombol Tambah Asisten (maks 2 asisten) */}
+          {primaryStaffId && (!showAssistant1 || !showAssistant2) && staffList.length > 1 && (
+            <button
+              type="button"
+              onClick={handleAddAssistantSlot}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus size={13} />
+              <span>Tambah Asisten {showAssistant1 ? '2' : '(Opsional)'}</span>
+            </button>
+          )}
         </div>
 
         {/* ── BAGIAN 2: DISKON ITEM ───────────────────────────────────────── */}

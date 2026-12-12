@@ -1,4 +1,4 @@
-import { Plus, Minus, Trash2, Tag, User, SlidersHorizontal } from 'lucide-react'
+import { Plus, Minus, Trash2, Tag, User, SlidersHorizontal, Split } from 'lucide-react'
 import type { CartItem, UserProfile } from '../../../types'
 import { formatIDR } from '../../../lib/utils'
 
@@ -7,6 +7,7 @@ interface CartItemRowProps {
   staffList: UserProfile[]
   onUpdateQty: (delta: number) => void
   onRemove: () => void
+  onSplitLine?: () => void
   onOpenEdit: () => void
   lineCalculation?: {
     discount_amount: number
@@ -20,12 +21,16 @@ export default function CartItemRow({
   staffList,
   onUpdateQty,
   onRemove,
+  onSplitLine,
   onOpenEdit,
   lineCalculation,
 }: CartItemRowProps) {
-  const selectedStaffId = item.staff_ids?.[0]
-  const staffMember = staffList.find((s) => s.id === selectedStaffId)
-  const staffName = staffMember?.full_name
+  const assignedStaff = (item.staff_ids ?? [])
+    .map((id) => staffList.find((s) => s.id === id))
+    .filter((s): s is UserProfile => Boolean(s))
+  const primaryStaffName = assignedStaff[0]?.full_name
+  const assistantCount = Math.max(0, assignedStaff.length - 1)
+  const needsStaffAttention = item.product.has_commission && assignedStaff.length === 0
 
   const hasDiscount = (item.discount_value ?? 0) > 0
   const discountLabel =
@@ -96,15 +101,18 @@ export default function CartItemRow({
       <div className="flex items-center justify-between text-xs pt-1.5 border-t border-slate-100 gap-2">
         {/* Tombol / Badge Pengaturan Staf & Diskon */}
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          {staffName && (
+          {primaryStaffName && (
             <button
               type="button"
               onClick={onOpenEdit}
               className="inline-flex items-center gap-1 text-[11px] font-medium bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 px-2 py-0.5 rounded-md border border-slate-200/70 transition-colors cursor-pointer"
-              title="Klik untuk ubah staf"
+              title={assignedStaff.map((s) => s.full_name).join(', ')}
             >
-              <User size={11} className="text-indigo-600" />
-              <span className="truncate max-w-[90px]">{staffName}</span>
+              <User size={11} className="text-indigo-600 shrink-0" />
+              <span className="truncate max-w-[110px]">
+                {primaryStaffName}
+                {assistantCount > 0 ? ` +${assistantCount} Asisten` : ''}
+              </span>
             </button>
           )}
 
@@ -120,18 +128,34 @@ export default function CartItemRow({
             </button>
           )}
 
-          {!staffName && !hasDiscount && (
+          {!primaryStaffName && (
             <button
               type="button"
               onClick={onOpenEdit}
-              className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-indigo-600 hover:bg-indigo-50/60 px-2 py-0.5 rounded-md transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                needsStaffAttention
+                  ? 'font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100'
+                  : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50/60'
+              }`}
             >
               <SlidersHorizontal size={11} />
-              <span>+ Staf / Diskon</span>
+              <span>{needsStaffAttention ? '+ Pilih Staf' : '+ Staf / Diskon'}</span>
             </button>
           )}
 
-          {(staffName || hasDiscount) && (
+          {item.quantity > 1 && onSplitLine && (
+            <button
+              type="button"
+              onClick={onSplitLine}
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
+              title="Pisah 1 unit ke baris baru untuk staf berbeda"
+            >
+              <Split size={10} />
+              <span>Pisah Baris</span>
+            </button>
+          )}
+
+          {(primaryStaffName || hasDiscount) && (
             <button
               type="button"
               onClick={onOpenEdit}

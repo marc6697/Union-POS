@@ -1,5 +1,5 @@
 import { supabase } from '../supabase'
-import type { BusinessSettings } from '../../types'
+import type { BusinessSettings, CommissionBase } from '../../types'
 
 const TABLE = 'business_settings'
 
@@ -13,8 +13,22 @@ export function getDefaultSettings(businessId: string): BusinessSettings {
     tax_enabled: false,
     tax_rate: 10,
     receipt_footer: null,
+    commission_base: 'gross',
     created_at: now,
     updated_at: now,
+  }
+}
+
+function mapRowToSettings(data: Record<string, unknown>): BusinessSettings {
+  return {
+    business_id: String(data.business_id),
+    tax_enabled: Boolean(data.tax_enabled),
+    tax_rate: Number(data.tax_rate ?? 10),
+    receipt_footer: (data.receipt_footer as string | null) ?? null,
+    commission_base:
+      data.commission_base === 'net' ? ('net' as CommissionBase) : ('gross' as CommissionBase),
+    created_at: String(data.created_at),
+    updated_at: String(data.updated_at),
   }
 }
 
@@ -36,14 +50,7 @@ export async function getBusinessSettings(businessId: string): Promise<BusinessS
     return getDefaultSettings(businessId)
   }
 
-  return {
-    business_id: data.business_id,
-    tax_enabled: Boolean(data.tax_enabled),
-    tax_rate: Number(data.tax_rate ?? 10),
-    receipt_footer: data.receipt_footer ?? null,
-    created_at: data.created_at,
-    updated_at: data.updated_at,
-  }
+  return mapRowToSettings(data as Record<string, unknown>)
 }
 
 /**
@@ -51,13 +58,18 @@ export async function getBusinessSettings(businessId: string): Promise<BusinessS
  */
 export async function upsertBusinessSettings(
   businessId: string,
-  settings: Partial<Pick<BusinessSettings, 'tax_enabled' | 'tax_rate' | 'receipt_footer'>>,
+  settings: Partial<
+    Pick<BusinessSettings, 'tax_enabled' | 'tax_rate' | 'receipt_footer' | 'commission_base'>
+  >,
 ): Promise<BusinessSettings> {
   const payload = {
     business_id: businessId,
     ...(settings.tax_enabled !== undefined ? { tax_enabled: settings.tax_enabled } : {}),
     ...(settings.tax_rate !== undefined ? { tax_rate: settings.tax_rate } : {}),
     ...(settings.receipt_footer !== undefined ? { receipt_footer: settings.receipt_footer } : {}),
+    ...(settings.commission_base !== undefined
+      ? { commission_base: settings.commission_base }
+      : {}),
     updated_at: new Date().toISOString(),
   }
 
@@ -71,12 +83,5 @@ export async function upsertBusinessSettings(
     throw new Error(`Gagal menyimpan pengaturan bisnis: ${error.message}`)
   }
 
-  return {
-    business_id: data.business_id,
-    tax_enabled: Boolean(data.tax_enabled),
-    tax_rate: Number(data.tax_rate ?? 10),
-    receipt_footer: data.receipt_footer ?? null,
-    created_at: data.created_at,
-    updated_at: data.updated_at,
-  }
+  return mapRowToSettings(data as Record<string, unknown>)
 }

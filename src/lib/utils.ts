@@ -15,6 +15,16 @@ export function formatIDR(amount: number): string {
   }).format(amount)
 }
 
+/** Format commission currency to IDR preserving up to 2 decimal places when fractional */
+export function formatCommissionIDR(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(amount)
+}
+
 /** Format date to locale string */
 export function formatDate(date: string | Date): string {
   return new Intl.DateTimeFormat('id-ID', {

@@ -23,7 +23,7 @@ import Modal from '../../components/ui/Modal'
 import ReceiptModal from './components/ReceiptModal'
 import { useAuthStore } from '../../store/authStore'
 import { useBusinessName } from '../../hooks/useBusinessName'
-import { formatIDR } from '../../lib/utils'
+import { formatIDR, formatCommissionIDR } from '../../lib/utils'
 import { formatDateTimeWIB } from '../../lib/datePresets'
 import {
   fetchTransactionById,
@@ -316,7 +316,9 @@ export default function TransactionDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {transaction.items?.map((item) => {
-                      const staffName = item.staff?.[0]?.staff_name_snapshot
+                      const sortedStaff = [...(item.staff ?? [])].sort((a, b) =>
+                        a.staff_role === 'primary' ? -1 : b.staff_role === 'primary' ? 1 : 0,
+                      )
                       const isService = item.product_type === 'service'
 
                       return (
@@ -341,11 +343,26 @@ export default function TransactionDetailPage() {
                             </div>
                           </td>
                           <td className="px-3 py-3 text-slate-600">
-                            {staffName ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">
-                                <User size={11} className="text-indigo-600" />
-                                {staffName}
-                              </span>
+                            {sortedStaff.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {sortedStaff.map((s) => (
+                                  <span
+                                    key={s.id}
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md"
+                                  >
+                                    <User size={11} className="text-indigo-600 shrink-0" />
+                                    <span>{s.staff_name_snapshot}</span>
+                                    <span className="text-[10px] text-slate-400">
+                                      ({s.staff_role === 'assistant' ? 'Asisten' : 'Utama'})
+                                    </span>
+                                    {isOwner && Number(s.commission_amount) > 0 && (
+                                      <span className="text-[10px] font-semibold text-emerald-700">
+                                        · {formatCommissionIDR(Number(s.commission_amount))}
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
                             ) : (
                               <span className="text-slate-400 text-xs">-</span>
                             )}
@@ -381,7 +398,9 @@ export default function TransactionDetailPage() {
               {/* Mobile Cards Items */}
               <div className="block sm:hidden space-y-2 pt-1">
                 {transaction.items?.map((item) => {
-                  const staffName = item.staff?.[0]?.staff_name_snapshot
+                  const sortedStaff = [...(item.staff ?? [])].sort((a, b) =>
+                    a.staff_role === 'primary' ? -1 : b.staff_role === 'primary' ? 1 : 0,
+                  )
                   const isService = item.product_type === 'service'
 
                   return (
@@ -415,14 +434,25 @@ export default function TransactionDetailPage() {
                         </span>
                       </div>
 
-                      {(staffName || Number(item.discount_amount) > 0) && (
-                        <div className="flex items-center gap-2 pt-1 border-t border-slate-200/50 flex-wrap">
-                          {staffName && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-medium bg-white text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
-                              <User size={10} className="text-indigo-600" />
-                              {staffName}
+                      {(sortedStaff.length > 0 || Number(item.discount_amount) > 0) && (
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-200/50 flex-wrap">
+                          {sortedStaff.map((s) => (
+                            <span
+                              key={s.id}
+                              className="inline-flex items-center gap-1 text-[10px] font-medium bg-white text-slate-700 px-2 py-0.5 rounded-md border border-slate-200"
+                            >
+                              <User size={10} className="text-indigo-600 shrink-0" />
+                              <span>{s.staff_name_snapshot}</span>
+                              <span className="text-slate-400">
+                                ({s.staff_role === 'assistant' ? 'Asisten' : 'Utama'})
+                              </span>
+                              {isOwner && Number(s.commission_amount) > 0 && (
+                                <span className="font-semibold text-emerald-700">
+                                  · {formatCommissionIDR(Number(s.commission_amount))}
+                                </span>
+                              )}
                             </span>
-                          )}
+                          ))}
                           {Number(item.discount_amount) > 0 && (
                             <span className="text-[10px] font-semibold text-amber-600">
                               Diskon: -{formatIDR(Number(item.discount_amount))}

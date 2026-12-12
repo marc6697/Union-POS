@@ -209,7 +209,10 @@ export default function ReceiptModal({
             {/* Daftar Produk & Jasa */}
             <div className="space-y-1.5 my-1.5">
               {transaction.items?.map((item) => {
-                const staffName = item.staff?.[0]?.staff_name_snapshot
+                const staffNames = [...(item.staff ?? [])]
+                  .sort((a, b) => (a.staff_role === 'primary' ? -1 : b.staff_role === 'primary' ? 1 : 0))
+                  .map((s) => s.staff_name_snapshot)
+                  .filter(Boolean)
                 const hasDiscount = Number(item.discount_amount) > 0
 
                 const lineSubtotal =
@@ -232,8 +235,8 @@ export default function ReceiptModal({
                       </div>
                     )}
 
-                    {staffName && (
-                      <div className="text-[9px] text-slate-500">  Staf: {staffName}</div>
+                    {staffNames.length > 0 && (
+                      <div className="text-[9px] text-slate-500">  Staf: {staffNames.join(', ')}</div>
                     )}
                   </div>
                 )

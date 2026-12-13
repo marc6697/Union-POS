@@ -69,12 +69,22 @@ export async function fetchBusinessById(id: string): Promise<Business | null> {
   return data as Business | null
 }
 
-export function createBusiness(payload: BusinessFormData): Promise<Business> {
-  return callFunction<Business>({ action: 'create', ...payload })
+export async function createBusiness(payload: BusinessFormData): Promise<Business> {
+  const created = await callFunction<Business>({ action: 'create', ...payload })
+  const desired = Boolean(payload.booking_feature_enabled)
+  if (Boolean(created.booking_feature_enabled) !== desired) {
+    return setBusinessBookingFeature(created.id, desired)
+  }
+  return created
 }
 
-export function updateBusiness(id: string, payload: BusinessFormData): Promise<Business> {
-  return callFunction<Business>({ action: 'update', id, ...payload })
+export async function updateBusiness(id: string, payload: BusinessFormData): Promise<Business> {
+  const updated = await callFunction<Business>({ action: 'update', id, ...payload })
+  const desired = Boolean(payload.booking_feature_enabled)
+  if (Boolean(updated.booking_feature_enabled) !== desired) {
+    return setBusinessBookingFeature(id, desired)
+  }
+  return updated
 }
 
 export function toggleBusinessStatus(
@@ -87,4 +97,19 @@ export function toggleBusinessStatus(
 
 export async function deleteBusiness(id: string): Promise<void> {
   await callFunction<{ id: string }>({ action: 'delete', id })
+}
+
+/**
+ * Superadmin only: mengizinkan atau menonaktifkan modul Katalog Menu & Booking Publik pada suatu bisnis.
+ */
+export async function setBusinessBookingFeature(
+  businessId: string,
+  enabled: boolean,
+): Promise<Business> {
+  const { data, error } = await supabase.rpc('set_business_booking_feature', {
+    p_business_id: businessId,
+    p_enabled: enabled,
+  })
+  if (error) throw new Error(error.message)
+  return data as Business
 }

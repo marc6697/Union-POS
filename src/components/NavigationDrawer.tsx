@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
   ShoppingBag,
@@ -9,22 +10,36 @@ import {
   UserCheck,
   Percent,
   Settings,
+  Printer,
+  Receipt,
+  CalendarClock,
+  ChevronDown,
   LogOut,
   X,
   Store,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useBusinessName } from '../hooks/useBusinessName'
+import { useBookingFeature } from '../hooks/useBookingFeature'
 import Badge from './ui/Badge'
 
-export interface NavItem {
+interface NavSubItem {
   label: string
   icon: React.ComponentType<{ size?: number; className?: string }>
   path: string
   ownerOnly?: boolean
+  requiresBookingFeature?: boolean
 }
 
-export const NAV_ITEMS: NavItem[] = [
+interface NavItem {
+  label: string
+  icon: React.ComponentType<{ size?: number; className?: string }>
+  path: string
+  ownerOnly?: boolean
+  children?: NavSubItem[]
+}
+
+const NAV_ITEMS: NavItem[] = [
   {
     label: 'Transaksi',
     icon: ReceiptText,
@@ -66,6 +81,30 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Pengaturan',
     icon: Settings,
     path: '/pos/settings',
+    children: [
+      {
+        label: 'Profil Bisnis',
+        icon: Store,
+        path: '/pos/settings/profile',
+      },
+      {
+        label: 'Struk Printer & Kasir',
+        icon: Printer,
+        path: '/pos/settings/receipt',
+      },
+      {
+        label: 'Pajak (PB1 / PPN)',
+        icon: Receipt,
+        path: '/pos/settings/tax',
+      },
+      {
+        label: 'Booking Online',
+        icon: CalendarClock,
+        path: '/pos/settings/booking',
+        ownerOnly: true,
+        requiresBookingFeature: true,
+      },
+    ],
   },
 ]
 
@@ -79,8 +118,16 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
   const location = useLocation()
   const { user, logout } = useAuthStore()
   const businessName = useBusinessName()
+  const { bookingFeatureEnabled } = useBookingFeature()
+
+  const isOnSettingsRoute =
+    location.pathname === '/pos/settings' || location.pathname.startsWith('/pos/settings/')
+  const [settingsOpenOverride, setSettingsOpenOverride] = useState<boolean | null>(null)
+  const isSettingsExpanded = settingsOpenOverride ?? isOnSettingsRoute
 
   if (!isOpen) return null
+
+  const isOwnerOrSuperadmin = user?.role === 'owner' || user?.role === 'superadmin'
 
   const handleLogout = () => {
     onClose()
@@ -134,17 +181,88 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
 
         {/* Navigation Links */}
         <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.filter(
-            (item) => !item.ownerOnly || user?.role === 'owner' || user?.role === 'superadmin',
-          ).map((item) => {
+          {NAV_ITEMS.filter((item) => !item.ownerOnly || isOwnerOrSuperadmin).map((item) => {
             const Icon = item.icon
+
+            if (item.children && item.children.length > 0) {
+              const visibleChildren = item.children.filter((sub) => {
+                if (sub.ownerOnly && !isOwnerOrSuperadmin) return false
+                if (sub.requiresBookingFeature && !bookingFeatureEnabled) return false
+                return true
+              })
+
+              const isParentActive =
+                location.pathname === item.path ||
+                visibleChildren.some((sub) => location.pathname === sub.path)
+
+              return (
+                <div key={item.path} className="space-y-1">
+                  <button
+                    type="button"
+                    aria-expanded={isSettingsExpanded}
+                    onClick={() => setSettingsOpenOverride(!isSettingsExpanded)}
+                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                      isParentActive
+                        ? 'bg-indigo-50/70 text-indigo-700 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon
+                        size={18}
+                        className={isParentActive ? 'text-indigo-600' : 'text-slate-500'}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`shrink-0 transition-transform duration-200 ${
+                        isSettingsExpanded ? 'rotate-180 text-indigo-600' : 'text-slate-400'
+                      }`}
+                    />
+                  </button>
+
+                  {isSettingsExpanded && (
+                    <div className="ml-4 pl-3 border-l-2 border-slate-100 space-y-0.5 py-0.5">
+                      {visibleChildren.map((sub) => {
+                        const SubIcon = sub.icon
+                        const isSubActive = location.pathname === sub.path
+                        return (
+                          <button
+                            key={sub.path}
+                            type="button"
+                            onClick={() => {
+                              onClose()
+                              navigate(sub.path)
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                              isSubActive
+                                ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                            }`}
+                          >
+                            <SubIcon
+                              size={15}
+                              className={isSubActive ? 'text-indigo-600' : 'text-slate-400'}
+                            />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            }
+
             const isActive =
               location.pathname === item.path ||
-              (item.path === '/pos/settings' && location.pathname.startsWith('/pos/settings/')) ||
               (item.path === '/pos/reports' && location.pathname.startsWith('/pos/reports/'))
+
             return (
               <button
                 key={item.path}
+                type="button"
                 onClick={() => {
                   onClose()
                   navigate(item.path)
@@ -168,6 +286,7 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
         {/* Bottom Section: Log Out */}
         <div className="p-3 border-t border-slate-200">
           <button
+            type="button"
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
           >

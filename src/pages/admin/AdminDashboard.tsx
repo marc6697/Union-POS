@@ -11,7 +11,7 @@ import {
   Users,
   ToggleLeft,
   ToggleRight,
-
+  Globe,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import Button from '../../components/ui/Button'
@@ -29,6 +29,7 @@ import {
   toggleBusinessStatus,
   deleteBusiness,
 } from '../../lib/services/businessService'
+import { setCachedBookingFeature } from '../../hooks/useBookingFeature'
 import { toast } from 'sonner'
 import { useNavigate } from 'react-router-dom'
 
@@ -40,6 +41,7 @@ const EMPTY_FORM: BusinessFormData = {
   owner_email: '',
   password: '',
   status: 'active',
+  booking_feature_enabled: false,
 }
 
 const PHONE_RE = /^\+?[0-9]{9,15}$/
@@ -71,7 +73,7 @@ function BusinessFormModal({
   const [form, setForm] = useState<BusinessFormData>(initial)
   const [errors, setErrors] = useState<Partial<Record<keyof BusinessFormData, string>>>({})
 
-  const set = (field: keyof BusinessFormData, value: string) => {
+  const set = <K extends keyof BusinessFormData>(field: K, value: BusinessFormData[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }))
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: '' }))
   }
@@ -83,7 +85,8 @@ function BusinessFormModal({
     form.owner_phone.trim() !== initial.owner_phone.trim() ||
     form.owner_email.trim() !== initial.owner_email.trim() ||
     Boolean(form.password.trim()) ||
-    form.status !== initial.status
+    form.status !== initial.status ||
+    Boolean(form.booking_feature_enabled) !== Boolean(initial.booking_feature_enabled)
 
   const isSubmitDisabled = isSaving || (isEdit && !hasChanges)
 
@@ -217,6 +220,37 @@ function BusinessFormModal({
             ))}
           </div>
         </div>
+
+        {/* Fitur Tambahan: Online Booking */}
+        <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <Globe size={15} className="text-indigo-600 shrink-0" />
+              <span>Online Booking</span>
+            </p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Izinkan tenant memakai fitur katalog menu publik & jadwal booking WhatsApp
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(form.booking_feature_enabled)}
+            aria-label="Online Booking"
+            onClick={() =>
+              set('booking_feature_enabled', !form.booking_feature_enabled)
+            }
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:ring-offset-2 ${
+              form.booking_feature_enabled ? 'bg-indigo-600' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                form.booking_feature_enabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
     </Modal>
   )
@@ -327,10 +361,12 @@ export default function AdminDashboard() {
     try {
       if (formModal.isEdit && formModal.target) {
         const updated = await updateBusiness(formModal.target.id, data)
+        setCachedBookingFeature(updated.id, Boolean(updated.booking_feature_enabled))
         setBusinesses((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
         toast.success('Bisnis berhasil diperbarui')
       } else {
         const created = await createBusiness(data)
+        setCachedBookingFeature(created.id, Boolean(created.booking_feature_enabled))
         setBusinesses((prev) => [created, ...prev])
         toast.success('Bisnis baru berhasil ditambahkan')
       }
@@ -493,6 +529,11 @@ export default function AdminDashboard() {
                         {biz.business_name}
                       </span>
                       <StatusBadge status={biz.status} />
+                      {biz.booking_feature_enabled && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          <Globe size={11} /> Online Booking
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-slate-600 mt-0.5">{biz.owner_name}</p>
                     <p className="text-xs text-indigo-600 font-medium mt-0.5">{biz.business_type}</p>
@@ -563,17 +604,18 @@ export default function AdminDashboard() {
         onSave={handleSave}
         isSaving={isSaving}
         initial={
-          formModal.target
-            ? {
-                business_name: formModal.target.business_name,
-                business_type: formModal.target.business_type,
-                owner_name: formModal.target.owner_name,
-                owner_phone: formModal.target.owner_phone,
-                owner_email: formModal.target.owner_email,
-                password: '',
-                status: formModal.target.status,
-              }
-            : EMPTY_FORM
+              formModal.target
+                ? {
+                    business_name: formModal.target.business_name,
+                    business_type: formModal.target.business_type,
+                    owner_name: formModal.target.owner_name,
+                    owner_phone: formModal.target.owner_phone,
+                    owner_email: formModal.target.owner_email,
+                    password: '',
+                    status: formModal.target.status,
+                    booking_feature_enabled: Boolean(formModal.target.booking_feature_enabled),
+                  }
+                : EMPTY_FORM
         }
         isEdit={formModal.isEdit}
         businessCode={formModal.target?.business_code}

@@ -58,6 +58,7 @@ export async function createProduct(
     track_stock: formData.type === 'service' ? false : formData.track_stock,
     stock: formData.type === 'service' ? 0 : Number(formData.stock) || 0,
     has_commission: formData.has_commission,
+    is_public: Boolean(formData.is_public),
     is_active: formData.is_active,
   }
 
@@ -92,6 +93,7 @@ export async function updateProduct(
     if (formData.stock !== undefined) payload.stock = Number(formData.stock) || 0
   }
   if (formData.has_commission !== undefined) payload.has_commission = formData.has_commission
+  if (formData.is_public !== undefined) payload.is_public = Boolean(formData.is_public)
   if (formData.is_active !== undefined) payload.is_active = formData.is_active
 
   const { data, error } = await supabase

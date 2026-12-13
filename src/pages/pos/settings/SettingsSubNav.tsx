@@ -1,7 +1,9 @@
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Store, Printer, Receipt } from 'lucide-react'
+import { ArrowLeft, Store, Printer, Receipt, CalendarClock } from 'lucide-react'
+import { useAuthStore } from '../../../store/authStore'
+import { useBookingFeature } from '../../../hooks/useBookingFeature'
 
-export type SettingsTab = 'profile' | 'receipt' | 'tax'
+export type SettingsTab = 'profile' | 'receipt' | 'tax' | 'booking'
 
 interface SettingsSubNavProps {
   activeTab: SettingsTab
@@ -9,26 +11,43 @@ interface SettingsSubNavProps {
 
 export default function SettingsSubNav({ activeTab }: SettingsSubNavProps) {
   const navigate = useNavigate()
+  const role = useAuthStore((s) => s.user?.role)
+  const { bookingFeatureEnabled } = useBookingFeature()
 
-  const tabs = [
+  const tabs: {
+    id: SettingsTab
+    label: string
+    icon: typeof Store
+    path: string
+  }[] = [
     {
-      id: 'profile' as const,
+      id: 'profile',
       label: 'Profil Bisnis',
       icon: Store,
       path: '/pos/settings/profile',
     },
     {
-      id: 'receipt' as const,
+      id: 'receipt',
       label: 'Struk Printer & Kasir',
       icon: Printer,
       path: '/pos/settings/receipt',
     },
     {
-      id: 'tax' as const,
+      id: 'tax',
       label: 'Pajak',
       icon: Receipt,
       path: '/pos/settings/tax',
     },
+    ...(role === 'owner' && bookingFeatureEnabled
+      ? [
+          {
+            id: 'booking' as const,
+            label: 'Booking Online',
+            icon: CalendarClock,
+            path: '/pos/settings/booking',
+          },
+        ]
+      : []),
   ]
 
   return (

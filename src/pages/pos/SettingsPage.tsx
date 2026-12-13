@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Store, Printer, Receipt, ChevronRight } from 'lucide-react'
+import { Store, Printer, Receipt, CalendarClock, ChevronRight } from 'lucide-react'
 import POSHeader from '../../components/POSHeader'
 import NavigationDrawer from '../../components/NavigationDrawer'
 import { useBusinessName } from '../../hooks/useBusinessName'
+import { useBookingFeature } from '../../hooks/useBookingFeature'
 import { useAuthStore } from '../../store/authStore'
 import { getBusinessSettings } from '../../lib/services/settingsService'
 import { getStoredBluetoothPrinter } from '../../lib/services/bluetoothPrinter'
@@ -13,6 +14,7 @@ export default function SettingsPage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const businessName = useBusinessName()
   const { user } = useAuthStore()
+  const { bookingFeatureEnabled } = useBookingFeature()
   const navigate = useNavigate()
 
   const [settings, setSettings] = useState<BusinessSettings | null>(null)
@@ -83,6 +85,31 @@ export default function SettingsPage() {
         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
         : 'bg-slate-100 text-slate-600 border-slate-200',
     },
+    ...(user?.role === 'owner' && bookingFeatureEnabled
+      ? [
+          {
+            id: 'booking',
+            title: 'Booking Online & Menu Publik',
+            description:
+              'Link katalog publik, WhatsApp tujuan booking, kuota per jam, jam operasional, dan tanggal libur',
+            icon: CalendarClock,
+            iconColor: 'bg-violet-50 text-violet-600',
+            path: '/pos/settings/booking',
+            badge: isLoading
+              ? 'Memuat...'
+              : !settings?.public_booking_enabled
+                ? 'Halaman Nonaktif'
+                : settings.booking_accepting
+                  ? `Aktif (${settings.booking_slot_quota}/jam)`
+                  : 'Booking Ditutup',
+            badgeColor: !settings?.public_booking_enabled
+              ? 'bg-slate-100 text-slate-600 border-slate-200'
+              : settings.booking_accepting
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200',
+          },
+        ]
+      : []),
   ]
 
   return (

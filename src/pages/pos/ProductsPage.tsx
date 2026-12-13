@@ -9,6 +9,7 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  Globe,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import Button from '../../components/ui/Button'
@@ -22,6 +23,7 @@ import type { ProductItem, ProductFormData, ItemType } from '../../types'
 import POSHeader from '../../components/POSHeader'
 import NavigationDrawer from '../../components/NavigationDrawer'
 import { useBusinessName } from '../../hooks/useBusinessName'
+import { useBookingFeature } from '../../hooks/useBookingFeature'
 import {
   fetchProductsByBusiness,
   createProduct,
@@ -43,6 +45,7 @@ const DEFAULT_FORM: ProductFormData = {
   track_stock: true,
   stock: 0,
   has_commission: false,
+  is_public: false,
   is_active: true,
 }
 
@@ -54,6 +57,7 @@ function ProductFormModal({
   initial,
   isEdit,
   isSaving,
+  showPublicOption,
 }: {
   isOpen: boolean
   onClose: () => void
@@ -61,6 +65,7 @@ function ProductFormModal({
   initial: ProductFormData
   isEdit: boolean
   isSaving: boolean
+  showPublicOption: boolean
 }) {
   const [form, setForm] = useState<ProductFormData>(initial)
   const [errors, setErrors] = useState<Partial<Record<keyof ProductFormData, string>>>({})
@@ -106,6 +111,7 @@ function ProductFormModal({
     form.track_stock !== initial.track_stock ||
     Number(form.stock) !== Number(initial.stock) ||
     form.has_commission !== initial.has_commission ||
+    Boolean(form.is_public) !== Boolean(initial.is_public) ||
     form.is_active !== initial.is_active
 
   const isSubmitDisabled = isSaving || (isEdit && !hasChanges)
@@ -379,6 +385,29 @@ function ProductFormModal({
           />
         </div>
 
+        {/* Visibilitas Halaman Menu Publik (hanya muncul bila modul Booking diizinkan Superadmin) */}
+        {showPublicOption && (
+          <div className="flex items-center justify-between p-3 bg-indigo-50/50 border border-indigo-200/80 rounded-xl">
+            <div className="pr-3">
+              <p className="text-xs font-semibold text-slate-800">
+                Tampilkan di Halaman Menu Publik
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Jasa dapat dipilih untuk booking; Barang hanya tampil sebagai katalog harga.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              id="is_public"
+              checked={Boolean(form.is_public)}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, is_public: e.target.checked }))
+              }
+              className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 cursor-pointer shrink-0"
+            />
+          </div>
+        )}
+
         {/* Status Aktif */}
         <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
           <div>
@@ -452,6 +481,7 @@ function DeleteProductModal({
 export default function ProductsPage() {
   const { user } = useAuthStore()
   const businessName = useBusinessName()
+  const { bookingFeatureEnabled } = useBookingFeature()
 
   const [products, setProducts] = useState<ProductItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -566,6 +596,7 @@ export default function ProductsPage() {
         track_stock: p.track_stock,
         stock: Number(p.stock) || 0,
         has_commission: p.has_commission,
+        is_public: Boolean(p.is_public),
         is_active: p.is_active,
       },
     })
@@ -774,6 +805,11 @@ export default function ProductsPage() {
                                 {p.sku && p.barcode && <span>•</span>}
                                 {p.barcode && <span>Barcode: {p.barcode}</span>}
                                 {p.brand && <span>({p.brand})</span>}
+                                {bookingFeatureEnabled && p.is_public && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                    <Globe size={10} /> Publik
+                                  </span>
+                                )}
                                 {isOwner && p.has_commission && (
                                   isCommissionSetupComplete(p) ? (
                                     <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
@@ -973,6 +1009,7 @@ export default function ProductsPage() {
         initial={formModal.data}
         isEdit={formModal.isEdit}
         isSaving={isSaving}
+        showPublicOption={bookingFeatureEnabled}
       />
 
       <DeleteProductModal

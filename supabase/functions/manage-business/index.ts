@@ -37,6 +37,7 @@ function parseFields(b: any, { passwordRequired }: { passwordRequired: boolean }
   const owner_email = String(b.owner_email ?? '').trim().toLowerCase()
   const status = String(b.status ?? 'active')
   const password = String(b.password ?? '')
+  const booking_feature_enabled = Boolean(b.booking_feature_enabled)
 
   if (!business_name) throw new HttpError(400, 'Nama bisnis wajib diisi')
   if (!business_type) throw new HttpError(400, 'Tipe bisnis wajib diisi')
@@ -50,7 +51,16 @@ function parseFields(b: any, { passwordRequired }: { passwordRequired: boolean }
   if (passwordRequired || password) {
     if (password.length < 8) throw new HttpError(400, 'Password minimal 8 karakter')
   }
-  return { business_name, business_type, owner_name, owner_phone, owner_email, status, password }
+  return {
+    business_name,
+    business_type,
+    owner_name,
+    owner_phone,
+    owner_email,
+    status,
+    password,
+    booking_feature_enabled,
+  }
 }
 
 Deno.serve(async (req) => {
@@ -147,6 +157,7 @@ Deno.serve(async (req) => {
           owner_phone: f.owner_phone,
           owner_email: f.owner_email,
           status: f.status,
+          booking_feature_enabled: f.booking_feature_enabled,
         })
         .select()
         .single()
@@ -215,6 +226,7 @@ Deno.serve(async (req) => {
           owner_phone: f.owner_phone,
           owner_email: f.owner_email,
           status: f.status,
+          booking_feature_enabled: f.booking_feature_enabled,
           updated_at: new Date().toISOString(),
         })
         .eq('id', id)

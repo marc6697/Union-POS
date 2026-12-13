@@ -54,13 +54,17 @@ export interface Business {
   owner_phone: string
   owner_email: string
   status: BusinessStatus
+  booking_feature_enabled?: boolean
   created_at: string
   updated_at: string
   /** Set when soft-deleted; null/undefined while active. */
   deleted_at?: string | null
 }
 
-export type BusinessFormData = Omit<Business, 'id' | 'created_at' | 'updated_at' | 'deleted_at'> & {
+export type BusinessFormData = Omit<
+  Business,
+  'id' | 'created_at' | 'updated_at' | 'deleted_at' | 'business_code'
+> & {
   /** Owner login password. Required on create; empty on edit = unchanged. Never stored in Business. */
   password: string
 }
@@ -94,6 +98,7 @@ export interface ProductItem {
   commission_split_3_primary?: number | null
   commission_split_3_assistant_1?: number | null
   commission_split_3_assistant_2?: number | null
+  is_public?: boolean
   is_active: boolean
   deleted_at?: string | null
   created_at: string
@@ -112,6 +117,7 @@ export type ProductFormData = {
   track_stock: boolean
   stock: number
   has_commission: boolean
+  is_public?: boolean
   is_active: boolean
 }
 
@@ -185,6 +191,7 @@ export interface TransactionItem {
 export interface Transaction {
   id: string
   business_id: string
+  booking_id?: string | null
   invoice_no: string
   customer_id?: string | null
   customer_name_snapshot?: string | null
@@ -218,12 +225,31 @@ export interface Transaction {
   customer?: Customer | null
 }
 
+export type DayOfWeekKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+
+export interface DayOperatingHours {
+  is_open: boolean
+  open_time: string
+  close_time: string
+}
+
+export type BookingOperatingHours = Record<DayOfWeekKey, DayOperatingHours>
+
 export interface BusinessSettings {
   business_id: string
   tax_enabled: boolean
   tax_rate: number
   receipt_footer?: string | null
   commission_base: CommissionBase
+  public_booking_enabled: boolean
+  public_booking_slug: string | null
+  booking_accepting: boolean
+  booking_closed_message: string | null
+  booking_whatsapp_number: string | null
+  booking_message_template: string | null
+  booking_slot_quota: number
+  booking_max_days_ahead: number
+  booking_operating_hours: BookingOperatingHours
   created_at: string
   updated_at: string
 }
@@ -268,6 +294,7 @@ export interface CreateTransactionItemPayload {
 }
 
 export interface CreateTransactionPayload {
+  booking_id?: string | null
   customer_id?: string | null
   payment_method: PaymentMethod
   amount_paid?: number
@@ -305,5 +332,125 @@ export type CustomerFormData = {
   address: string
   notes: string
   is_active: boolean
+}
+
+// ─── Public Menu & Booking Schedule Types ─────────────────────────────────────
+
+export type BookingStatus = 'confirmed' | 'completed' | 'cancelled' | 'no_show'
+
+export interface BookingItem {
+  id: string
+  booking_id?: string
+  business_id?: string
+  product_id: string | null
+  product_name_snapshot: string
+  unit_price_snapshot: number
+  quantity: number
+  created_at?: string
+}
+
+export interface BookingLinkedTransaction {
+  id: string
+  invoice_no: string
+  status: TransactionStatus
+}
+
+export interface Booking {
+  id: string
+  business_id: string
+  customer_id: string
+  customer_name_snapshot: string
+  customer_phone_snapshot: string
+  booking_date: string
+  slot_time: string
+  notes?: string | null
+  status: BookingStatus
+  status_changed_at?: string | null
+  status_changed_by?: string | null
+  created_by?: string | null
+  created_at: string
+  updated_at: string
+  items: BookingItem[]
+  transaction?: BookingLinkedTransaction | null
+}
+
+export interface BookingClosedDate {
+  id: string
+  business_id: string
+  closed_date: string
+  note?: string | null
+  created_by?: string | null
+  created_at: string
+}
+
+export interface BookedSlotCount {
+  slot_time: string
+  booked_count: number
+}
+
+export interface BookingSlotsSnapshot {
+  booking_date: string
+  server_today: string
+  server_now: string
+  quota: number
+  is_day_open: boolean
+  open_time: string
+  close_time: string
+  is_closed_date: boolean
+  closed_note?: string | null
+  booked_slots: BookedSlotCount[]
+}
+
+export interface SaveBookingItemInput {
+  product_id: string
+  quantity: number
+}
+
+export interface SaveBookingPayload {
+  booking_id?: string | null
+  booking_date: string
+  slot_time: string
+  customer_id?: string | null
+  customer_name?: string
+  customer_phone: string
+  notes?: string | null
+  items: SaveBookingItemInput[]
+}
+
+export interface PublicCatalogItem {
+  id: string
+  name: string
+  type: ItemType
+  unit?: string | null
+  selling_price: number
+}
+
+export interface PublicBookingPageData {
+  business_name: string
+  booking_accepting: boolean
+  booking_closed_message: string | null
+  booking_whatsapp_number: string
+  booking_message_template: string | null
+  booking_slot_quota: number
+  booking_max_days_ahead: number
+  booking_operating_hours: BookingOperatingHours
+  tax_enabled: boolean
+  closed_dates: string[]
+  items: PublicCatalogItem[]
+  server_today: string
+  server_now: string
+}
+
+export interface PublicBookedSlotsResponse {
+  booking_date: string
+  booking_accepting: boolean
+  quota: number
+  is_day_open: boolean
+  open_time: string
+  close_time: string
+  is_closed_date: boolean
+  server_today: string
+  server_now: string
+  slots: BookedSlotCount[]
 }
 

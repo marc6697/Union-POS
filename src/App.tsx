@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import LoginPage from './pages/LoginPage'
@@ -14,9 +15,12 @@ import SettingsPage from './pages/pos/SettingsPage'
 import BusinessProfilePage from './pages/pos/settings/BusinessProfilePage'
 import ReceiptSettingsPage from './pages/pos/settings/ReceiptSettingsPage'
 import TaxSettingsPage from './pages/pos/settings/TaxSettingsPage'
+import BookingSettingsPage from './pages/pos/settings/BookingSettingsPage'
 import TransactionsPage from './pages/pos/TransactionsPage'
 import TransactionDetailPage from './pages/pos/TransactionDetailPage'
 import ProtectedRoute from './router/ProtectedRoute'
+
+const PublicBookingPage = lazy(() => import('./pages/public/PublicBookingPage'))
 
 export default function App() {
   return (
@@ -33,6 +37,20 @@ export default function App() {
       <Routes>
         {/* Public */}
         <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/b/:slug"
+          element={
+            <Suspense
+              fallback={
+                <div className="min-h-svh bg-slate-50 flex items-center justify-center text-sm text-slate-500">
+                  Memuat halaman...
+                </div>
+              }
+            >
+              <PublicBookingPage />
+            </Suspense>
+          }
+        />
 
         {/* Superadmin only */}
         <Route element={<ProtectedRoute allowedRoles={['superadmin']} />}>
@@ -59,6 +77,7 @@ export default function App() {
           <Route path="/pos/staff" element={<StaffPage />} />
           <Route path="/pos/commissions" element={<CommissionsPage />} />
           <Route path="/pos/reports/commissions" element={<CommissionReportPage />} />
+          <Route path="/pos/settings/booking" element={<BookingSettingsPage />} />
         </Route>
 
         {/* Default redirect to login */}

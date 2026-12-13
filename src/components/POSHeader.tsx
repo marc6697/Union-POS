@@ -46,7 +46,7 @@ export default function POSHeader({
             <div className="lg:hidden w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
               <ShoppingBag size={18} className="text-white" />
             </div>
-            {/* <div className="leading-tight min-w-0">
+            <div className=" lg:hidden leading-tight min-w-0">
               <div className="flex items-center gap-2">
                 <p className="lg:hidden font-bold text-slate-900 text-sm">Union POS</p>
                 {businessName && (
@@ -56,7 +56,7 @@ export default function POSHeader({
                 )}
               </div>
               {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
-            </div> */}
+            </div>
           </div>
         </div>
 

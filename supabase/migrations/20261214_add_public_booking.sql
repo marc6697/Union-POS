@@ -967,7 +967,21 @@ begin
       raise exception 'Kuantitas layanan harus antara 1 sampai 99' using errcode = '22000';
     end if;
 
-    select id, name, type, selling_price, is_active, deleted_at
+    select
+      id,
+      name,
+      type,
+      selling_price,
+      is_active,
+      deleted_at,
+      has_commission,
+      commission_type,
+      commission_value,
+      commission_split_2_primary,
+      commission_split_2_assistant,
+      commission_split_3_primary,
+      commission_split_3_assistant_1,
+      commission_split_3_assistant_2
     into v_prod
     from public.products
     where id = v_p_id
@@ -983,6 +997,18 @@ begin
 
     if v_prod.type <> 'service' then
       raise exception 'Hanya item bertipe Jasa yang dapat dimasukkan ke jadwal treatment ("%" adalah Barang)', v_prod.name using errcode = '22000';
+    end if;
+
+    if coalesce(v_prod.has_commission, false) = true then
+      if v_prod.commission_type is null
+         or coalesce(v_prod.commission_value, 0) <= 0
+         or v_prod.commission_split_2_primary is null
+         or v_prod.commission_split_2_assistant is null
+         or v_prod.commission_split_3_primary is null
+         or v_prod.commission_split_3_assistant_1 is null
+         or v_prod.commission_split_3_assistant_2 is null then
+        raise exception 'Komisi dan bobot pembagian untuk layanan "%" belum diatur di menu Komisi', v_prod.name using errcode = '22000';
+      end if;
     end if;
 
     -- Gabungkan kuantitas bila produk yang sama dikirim lebih dari sekali
@@ -2056,7 +2082,19 @@ begin
   where p.business_id = v_biz.business_id
     and p.is_public = true
     and p.is_active = true
-    and p.deleted_at is null;
+    and p.deleted_at is null
+    and (
+      coalesce(p.has_commission, false) = false
+      or (
+        p.commission_type in ('percent', 'amount')
+        and coalesce(p.commission_value, 0) > 0
+        and p.commission_split_2_primary is not null
+        and p.commission_split_2_assistant is not null
+        and p.commission_split_3_primary is not null
+        and p.commission_split_3_assistant_1 is not null
+        and p.commission_split_3_assistant_2 is not null
+      )
+    );
 
   select coalesce(jsonb_agg(
     to_char(cd.closed_date, 'YYYY-MM-DD')

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useId, useState } from 'react'
 import { User, Users, Tag, Percent, DollarSign, Trash2, Plus, X } from 'lucide-react'
 import Modal from '../../../components/ui/Modal'
 import Button from '../../../components/ui/Button'
@@ -8,7 +8,7 @@ import { formatIDR } from '../../../lib/utils'
 interface EditCartItemModalProps {
   isOpen: boolean
   onClose: () => void
-  item: CartItem | null
+  item: CartItem
   staffList: UserProfile[]
   onSave: (
     staffIds: string[],
@@ -24,36 +24,27 @@ export default function EditCartItemModal({
   staffList,
   onSave,
 }: EditCartItemModalProps) {
-  const [primaryStaffId, setPrimaryStaffId] = useState<string>('')
-  const [assistant1Id, setAssistant1Id] = useState<string>('')
-  const [assistant2Id, setAssistant2Id] = useState<string>('')
-  const [showAssistant1, setShowAssistant1] = useState<boolean>(false)
-  const [showAssistant2, setShowAssistant2] = useState<boolean>(false)
+  const initialIds = item.staff_ids ?? []
+  const initialPrimary = initialIds[0] || ''
+  const initialA1 = initialIds[1] || ''
+  const initialA2 = initialIds[2] || ''
 
-  const [discountType, setDiscountType] = useState<DiscountType>('percent')
-  const [discountValue, setDiscountValue] = useState<number>(0)
+  const [primaryStaffId, setPrimaryStaffId] = useState<string>(initialPrimary)
+  const [assistant1Id, setAssistant1Id] = useState<string>(initialA1)
+  const [assistant2Id, setAssistant2Id] = useState<string>(initialA2)
+  const [showAssistant1, setShowAssistant1] = useState<boolean>(
+    Boolean(initialA1 || initialA2),
+  )
+  const [showAssistant2, setShowAssistant2] = useState<boolean>(Boolean(initialA2))
 
-  // Sinkronisasi state lokal saat modal dibuka untuk item tertentu
-  useEffect(() => {
-    if (isOpen && item) {
-      const ids = item.staff_ids ?? []
-      const p = ids[0] || ''
-      const a1 = ids[1] || ''
-      const a2 = ids[2] || ''
+  const [discountType, setDiscountType] = useState<DiscountType>(
+    item.discount_type || 'percent',
+  )
+  const [discountValue, setDiscountValue] = useState<number>(item.discount_value ?? 0)
 
-      setPrimaryStaffId(p)
-      setAssistant1Id(a1)
-      setAssistant2Id(a2)
-      setShowAssistant1(Boolean(a1 || a2))
-      setShowAssistant2(Boolean(a2))
+  const primarySelectId = useId()
 
-      setDiscountType(item.discount_type || 'percent')
-      setDiscountValue(item.discount_value ?? 0)
-    }
-  }, [isOpen, item])
-
-  if (!item) return null
-
+  const hasCommission = Boolean(item.product.has_commission)
   const unitPrice = Number(item.product.selling_price)
   const lineSubtotal = unitPrice * item.quantity
 
@@ -128,7 +119,6 @@ export default function EditCartItemModal({
     const finalDiscountValue = discountValue > 0 ? discountValue : 0
 
     onSave(uniqueStaffIds, finalDiscountType, finalDiscountValue)
-    onClose()
   }
 
   const handleResetDiscount = () => {
@@ -149,7 +139,7 @@ export default function EditCartItemModal({
       title="Atur Staf & Diskon Item"
       size="md"
       footer={
-        <div className="flex items-center justify-between w-full">
+        <div className="flex items-center justify-between w-full gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>
             Batal
           </Button>
@@ -180,11 +170,14 @@ export default function EditCartItemModal({
         {/* ── BAGIAN 1: STAF PELAKSANA (UTAMA + MAKS 2 ASISTEN) ───────────── */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <label
+              htmlFor={primarySelectId}
+              className="text-xs font-bold text-slate-700 flex items-center gap-1.5"
+            >
               <User size={14} className="text-indigo-600" />
               <span>Handler Utama</span>
             </label>
-            {item.product.has_commission && (
+            {hasCommission && (
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Item Berkomisi
               </span>
@@ -192,6 +185,7 @@ export default function EditCartItemModal({
           </div>
 
           <select
+            id={primarySelectId}
             value={primaryStaffId}
             onChange={(e) => handlePrimaryChange(e.target.value)}
             className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 shadow-2xs"
@@ -203,6 +197,13 @@ export default function EditCartItemModal({
               </option>
             ))}
           </select>
+
+          {hasCommission && staffList.length === 0 && (
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              Belum ada akun karyawan aktif di menu Karyawan. Anda tetap dapat melanjutkan
+              transaksi tanpa handler staff.
+            </p>
+          )}
 
           {/* Slot Asisten 1 */}
           {primaryStaffId && showAssistant1 && (

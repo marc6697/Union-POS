@@ -18,6 +18,7 @@ import TaxSettingsPage from './pages/pos/settings/TaxSettingsPage'
 import BookingSettingsPage from './pages/pos/settings/BookingSettingsPage'
 import TransactionsPage from './pages/pos/TransactionsPage'
 import TransactionDetailPage from './pages/pos/TransactionDetailPage'
+import BookingsPage from './pages/pos/BookingsPage'
 import ProtectedRoute from './router/ProtectedRoute'
 
 const PublicBookingPage = lazy(() => import('./pages/public/PublicBookingPage'))
@@ -60,6 +61,7 @@ export default function App() {
         {/* Owner & Staff */}
         <Route element={<ProtectedRoute allowedRoles={['owner', 'staff']} />}>
           <Route path="/pos" element={<POSPage />} />
+          <Route path="/pos/bookings" element={<BookingsPage />} />
           <Route path="/pos/transactions" element={<TransactionsPage />} />
           <Route path="/pos/transactions/:id" element={<TransactionDetailPage />} />
           <Route path="/pos/products" element={<ProductsPage />} />

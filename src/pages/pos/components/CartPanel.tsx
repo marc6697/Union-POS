@@ -10,8 +10,11 @@ import {
   CheckCircle2,
   X,
   ArrowLeft,
+  CalendarCheck,
+  AlertTriangle,
 } from 'lucide-react'
 import type {
+  Booking,
   CartItem,
   Customer,
   UserProfile,
@@ -19,10 +22,10 @@ import type {
   PaymentMethod,
 } from '../../../types'
 import { formatIDR } from '../../../lib/utils'
+import { formatBookingDateID, normalizeSlotTime } from '../../../lib/booking'
 import Button from '../../../components/ui/Button'
 import CartItemRow from './CartItemRow'
 import CustomerPickerModal from './CustomerPickerModal'
-import EditCartItemModal from './EditCartItemModal'
 import OrderDiscountModal from './OrderDiscountModal'
 import { calculateTransactionPreview } from '../../../lib/transactionCalculation'
 
@@ -44,8 +47,7 @@ interface CartPanelProps {
   onUpdateQty: (cartId: string, delta: number) => void
   onRemoveFromCart: (cartId: string) => void
   onSplitLine: (cartId: string) => void
-  onUpdateItemDiscount: (cartId: string, type: DiscountType | null, value: number) => void
-  onUpdateItemStaff: (cartId: string, staffIds: string[]) => void
+  onOpenEditItem: (cartId: string) => void
   orderDiscountType: DiscountType | null
   orderDiscountValue: number
   onUpdateOrderDiscount: (type: DiscountType | null, value: number) => void
@@ -57,6 +59,8 @@ interface CartPanelProps {
   isProcessing: boolean
   onClear: () => void
   onClose?: () => void
+  activeBooking?: Booking | null
+  onDetachBooking?: () => void
 }
 
 export default function CartPanel({
@@ -71,8 +75,7 @@ export default function CartPanel({
   onUpdateQty,
   onRemoveFromCart,
   onSplitLine,
-  onUpdateItemDiscount,
-  onUpdateItemStaff,
+  onOpenEditItem,
   orderDiscountType,
   orderDiscountValue,
   onUpdateOrderDiscount,
@@ -84,10 +87,11 @@ export default function CartPanel({
   isProcessing,
   onClear,
   onClose,
+  activeBooking,
+  onDetachBooking,
 }: CartPanelProps) {
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [isOrderDiscountModalOpen, setIsOrderDiscountModalOpen] = useState(false)
-  const [editingCartId, setEditingCartId] = useState<string | null>(null)
 
   // 1. Preview calculation mirroring Section 2.6
   const calcResult = calculateTransactionPreview({
@@ -105,6 +109,9 @@ export default function CartPanel({
   })
 
   const totalQuantity = cart.reduce((sum, item) => sum + item.quantity, 0)
+  const missingStaffItems = cart.filter(
+    (c) => c.product.has_commission && (!c.staff_ids || c.staff_ids.length === 0),
+  )
   const isCash = paymentMethod === 'cash'
   const isCashShort = isCash && cashAmountPaid < calcResult.total
 
@@ -164,6 +171,36 @@ export default function CartPanel({
 
       {/* ── SCROLLABLE BODY (All Sections Scroll Smoothly Together) ─────────── */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 space-y-4">
+        {/* ── BANNER JADWAL BOOKING AKTIF (Jika berasal dari Proses ke Kasir) ── */}
+        {activeBooking && (
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 min-w-0">
+                <CalendarCheck size={15} className="text-indigo-600 shrink-0" />
+                <span className="truncate">Booking: {activeBooking.customer_name_snapshot}</span>
+              </div>
+              {onDetachBooking && (
+                <button
+                  type="button"
+                  onClick={onDetachBooking}
+                  className="text-[11px] font-semibold text-indigo-700 hover:text-red-600 bg-white hover:bg-red-50 border border-indigo-200 hover:border-red-200 px-2 py-0.5 rounded-md shrink-0 transition-colors cursor-pointer"
+                >
+                  × Lepas Booking
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-indigo-800 font-medium">
+              {formatBookingDateID(activeBooking.booking_date)} •{' '}
+              {normalizeSlotTime(activeBooking.slot_time)} WIB
+            </p>
+            {activeBooking.notes && (
+              <p className="text-[11px] text-indigo-700/90 bg-white/70 rounded-lg px-2 py-1">
+                Catatan: {activeBooking.notes}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* ── SECTION 1: PELANGGAN ──────────────────────────────────────────── */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between px-0.5">
@@ -255,7 +292,7 @@ export default function CartPanel({
                   onUpdateQty={(delta) => onUpdateQty(item.cartId, delta)}
                   onRemove={() => onRemoveFromCart(item.cartId)}
                   onSplitLine={() => onSplitLine(item.cartId)}
-                  onOpenEdit={() => setEditingCartId(item.cartId)}
+                  onOpenEdit={() => onOpenEditItem(item.cartId)}
                   lineCalculation={calcResult.lines[idx]}
                 />
               ))}
@@ -433,6 +470,23 @@ export default function CartPanel({
       {/* ── FIXED STICKY BOTTOM BAR (Tombol Bayar Sekarang Selalu Tampil) ────── */}
       {cart.length > 0 && (
         <div className="shrink-0 bg-white border-t border-slate-200/90 px-4 pt-3 pb-6 sm:pb-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] z-20">
+          {missingStaffItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenEditItem(missingStaffItems[0].cartId)}
+              className="w-full mb-2.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100/80 border border-amber-300 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 min-w-0">
+                <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                <span className="truncate">
+                  {missingStaffItems.length} menu berkomisi belum dipilih handler
+                </span>
+              </span>
+              <span className="text-[11px] font-bold text-amber-800 underline shrink-0">
+                Pilih Handler
+              </span>
+            </button>
+          )}
           <div className="flex items-center justify-between text-xs mb-2">
             <span className="text-slate-500 font-medium">Total Pembayaran ({totalQuantity} item)</span>
             <span className="text-base font-extrabold text-indigo-700">{formatIDR(calcResult.total)}</span>
@@ -462,19 +516,6 @@ export default function CartPanel({
         userId={userId}
         selectedCustomer={customer}
         onSelectCustomer={onSelectCustomer}
-      />
-
-      {/* Modal Atur Staf & Diskon Item */}
-      <EditCartItemModal
-        isOpen={Boolean(editingCartId)}
-        onClose={() => setEditingCartId(null)}
-        item={cart.find((c) => c.cartId === editingCartId) || null}
-        staffList={staffList}
-        onSave={(staffIds, discType, discVal) => {
-          if (!editingCartId) return
-          onUpdateItemStaff(editingCartId, staffIds)
-          onUpdateItemDiscount(editingCartId, discType, discVal)
-        }}
       />
 
       {/* Modal Atur Diskon Nota */}

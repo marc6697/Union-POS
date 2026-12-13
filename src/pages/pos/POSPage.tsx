@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   ShoppingCart,
   Plus,
@@ -8,8 +8,10 @@ import {
   Wrench,
   AlertCircle,
   AlertTriangle,
+  CalendarCheck,
+  SlidersHorizontal,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuthStore } from '../../store/authStore'
 import Button from '../../components/ui/Button'
@@ -17,6 +19,7 @@ import Input from '../../components/ui/Input'
 import Modal from '../../components/ui/Modal'
 import { formatIDR, generateId } from '../../lib/utils'
 import type {
+  Booking,
   ProductItem,
   CartItem,
   Customer,
@@ -30,12 +33,16 @@ import { fetchActiveProductsByBusiness } from '../../lib/services/productService
 import { fetchActiveStaff } from '../../lib/services/staffService'
 import { getBusinessSettings } from '../../lib/services/settingsService'
 import { createTransaction } from '../../lib/services/transactionService'
+import { fetchBookingById } from '../../lib/services/bookingService'
+import { fetchCustomerById } from '../../lib/services/customerService'
+import { formatBookingDateID, normalizeSlotTime } from '../../lib/booking'
 import { calculateTransactionPreview } from '../../lib/transactionCalculation'
 import { isProductBlockedByUnconfiguredCommission } from '../../lib/commissionCalculation'
 import POSHeader from '../../components/POSHeader'
 import NavigationDrawer from '../../components/NavigationDrawer'
 import { useBusinessName } from '../../hooks/useBusinessName'
 import CartPanel from './components/CartPanel'
+import EditCartItemModal from './components/EditCartItemModal'
 import SuccessPaymentModal from './components/SuccessPaymentModal'
 import ReceiptModal from './components/ReceiptModal'
 
@@ -44,8 +51,11 @@ const CATEGORIES = ['Semua', 'Barang', 'Jasa'] as const
 export default function POSPage() {
   const { user } = useAuthStore()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const businessName = useBusinessName()
   const businessId = user?.business_id
+  const isOwner = user?.role === 'owner'
+  const bookingParamId = searchParams.get('booking')
 
   // ── State Produk & Katalog ────────────────────────────────────────────────
   const [products, setProducts] = useState<ProductItem[]>([])
@@ -73,9 +83,24 @@ export default function POSPage() {
   const [isProcessing, setIsProcessing] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false)
+  const [isMissingStaffModalOpen, setIsMissingStaffModalOpen] = useState(false)
+  const [editingCartId, setEditingCartId] = useState<string | null>(null)
+  const [isCheckoutStaffFlow, setIsCheckoutStaffFlow] = useState(false)
   const [completedTransaction, setCompletedTransaction] = useState<Transaction | null>(null)
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false)
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false)
+
+  // ── State Integrasi Jadwal Booking (Proses ke Kasir) ──────────────────────
+  const [activeBooking, setActiveBooking] = useState<Booking | null>(null)
+  const [pendingReplaceBooking, setPendingReplaceBooking] = useState<{
+    booking: Booking
+    customer: Customer | null
+  } | null>(null)
+  const [blockedBookingCommissionModal, setBlockedBookingCommissionModal] = useState<{
+    customerName: string
+    blockedNames: string[]
+  } | null>(null)
+  const handledBookingParamRef = useRef<string | null>(null)
 
   // ── Load Data Awal (Produk, Staf, Settings) ───────────────────────────────
   const loadProducts = useCallback(async () => {
@@ -130,6 +155,157 @@ export default function POSPage() {
       isMounted = false
     }
   }, [businessId])
+
+  const clearBookingQueryParam = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('booking')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('booking')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setSearchParams])
+
+  const applyBookingToCart = useCallback(
+    (booking: Booking, linkedCustomer: Customer | null) => {
+      const productMap = new Map<string, ProductItem>(products.map((p) => [p.id, p]))
+      const nextCart: CartItem[] = []
+      const skippedInactive: string[] = []
+      const blockedUnconfiguredCommission: string[] = []
+
+      for (const bi of booking.items) {
+        const prod = bi.product_id ? productMap.get(bi.product_id) : undefined
+        if (!prod) {
+          skippedInactive.push(bi.product_name_snapshot)
+          continue
+        }
+        if (isProductBlockedByUnconfiguredCommission(prod)) {
+          blockedUnconfiguredCommission.push(prod.name)
+          continue
+        }
+
+        nextCart.push({
+          cartId: generateId(),
+          product: prod,
+          quantity: bi.quantity,
+          discount_type: 'percent',
+          discount_value: 0,
+          staff_ids: [],
+        })
+      }
+
+      // Jangan pernah memuat keranjang secara parsial jika ada item berkomisi yang belum diatur bobotnya
+      if (blockedUnconfiguredCommission.length > 0) {
+        clearBookingQueryParam()
+        setBlockedBookingCommissionModal({
+          customerName: booking.customer_name_snapshot,
+          blockedNames: Array.from(new Set(blockedUnconfiguredCommission)),
+        })
+        return
+      }
+
+      if (skippedInactive.length > 0) {
+        toast.warning(
+          `Layanan berikut dilewati karena sudah tidak aktif/dihapus: ${skippedInactive.join(', ')}`,
+        )
+      }
+
+      setActiveBooking(booking)
+      setSelectedCustomer(linkedCustomer)
+      setCart(nextCart)
+      setIsMissingStaffModalOpen(false)
+      setEditingCartId(null)
+      setIsCheckoutStaffFlow(false)
+      setOrderDiscountType('percent')
+      setOrderDiscountValue(0)
+      setCashAmountPaid(0)
+
+      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        setShowCart(true)
+      }
+
+      toast.success(`Jadwal booking "${booking.customer_name_snapshot}" dimuat ke keranjang`)
+    },
+    [products, clearBookingQueryParam],
+  )
+
+  // Muat data jadwal booking apabila kasir masuk melalui /pos?booking=<id>
+  useEffect(() => {
+    if (!bookingParamId) {
+      handledBookingParamRef.current = null
+      return
+    }
+    if (!businessId || isLoading) return
+    if (handledBookingParamRef.current === bookingParamId) return
+
+    let isMounted = true
+
+    async function loadBookingIntoPOS() {
+      try {
+        const booking = await fetchBookingById(businessId!, bookingParamId!)
+        if (!isMounted) return
+
+        handledBookingParamRef.current = bookingParamId
+
+        if (!booking) {
+          toast.error('Jadwal booking tidak ditemukan.')
+          clearBookingQueryParam()
+          return
+        }
+
+        if (booking.status !== 'confirmed') {
+          toast.warning(
+            'Jadwal booking ini sudah selesai dibayar atau tidak lagi berstatus Terjadwal.',
+          )
+          clearBookingQueryParam()
+          return
+        }
+
+        let customer: Customer | null = null
+        try {
+          customer = await fetchCustomerById(businessId!, booking.customer_id)
+        } catch {
+          customer = null
+        }
+        if (!isMounted) return
+
+        if (cart.length > 0 && activeBooking?.id !== booking.id) {
+          setPendingReplaceBooking({ booking, customer })
+        } else {
+          applyBookingToCart(booking, customer)
+        }
+      } catch (err) {
+        if (!isMounted) return
+        handledBookingParamRef.current = bookingParamId
+        const msg = err instanceof Error ? err.message : 'Gagal memuat data jadwal booking'
+        toast.error(msg)
+        clearBookingQueryParam()
+      }
+    }
+
+    loadBookingIntoPOS()
+
+    return () => {
+      isMounted = false
+    }
+  }, [
+    bookingParamId,
+    businessId,
+    isLoading,
+    cart.length,
+    activeBooking?.id,
+    applyBookingToCart,
+    clearBookingQueryParam,
+  ])
+
+  const detachActiveBooking = () => {
+    setActiveBooking(null)
+    handledBookingParamRef.current = null
+    clearBookingQueryParam()
+    toast.info('Tautan jadwal booking dilepas — transaksi dilanjutkan sebagai transaksi biasa.')
+  }
 
   // ── Derived Filtered Products ─────────────────────────────────────────────
   const filteredProducts = products.filter((p) => {
@@ -235,7 +411,7 @@ export default function POSPage() {
       if (next.length === 0) {
         setOrderDiscountValue(0)
         setOrderDiscountType('percent')
-        setSelectedCustomer(null)
+        if (!activeBooking) setSelectedCustomer(null)
         setCashAmountPaid(0)
       }
 
@@ -278,7 +454,7 @@ export default function POSPage() {
       if (next.length === 0) {
         setOrderDiscountValue(0)
         setOrderDiscountType('percent')
-        setSelectedCustomer(null)
+        if (!activeBooking) setSelectedCustomer(null)
         setCashAmountPaid(0)
       }
 
@@ -286,36 +462,100 @@ export default function POSPage() {
     })
   }
 
-  const updateItemDiscount = (
-    cartId: string,
-    type: DiscountType | null,
-    value: number,
-  ) => {
-    setCart((prev) =>
-      prev.map((c) =>
-        c.cartId === cartId
-          ? { ...c, discount_type: type, discount_value: value }
-          : c,
-      ),
-    )
+  const openEditCartItem = (cartId: string) => {
+    setIsCheckoutStaffFlow(false)
+    setEditingCartId(cartId)
   }
 
-  const updateItemStaff = (cartId: string, staffIds: string[]) => {
-    setCart((prev) =>
-      prev.map((c) => (c.cartId === cartId ? { ...c, staff_ids: staffIds } : c)),
+  const closeEditCartItem = () => {
+    setEditingCartId(null)
+    setIsCheckoutStaffFlow(false)
+  }
+
+  const handleSaveCartItem = (
+    cartId: string,
+    staffIds: string[],
+    discType: DiscountType | null,
+    discVal: number,
+  ) => {
+    const nextCart = cart.map((c) =>
+      c.cartId === cartId
+        ? {
+            ...c,
+            staff_ids: staffIds,
+            discount_type: discType,
+            discount_value: discVal,
+          }
+        : c,
     )
+    const editedIdx = nextCart.findIndex((c) => c.cartId === cartId)
+    setCart(nextCart)
+
+    if (isCheckoutStaffFlow) {
+      // Lanjut ke item berkomisi berikutnya (setelah baris ini) yang belum dipilih handlernya
+      const nextMissingAfterCurrent = nextCart
+        .slice(editedIdx + 1)
+        .find((c) => c.product.has_commission && (!c.staff_ids || c.staff_ids.length === 0))
+
+      if (nextMissingAfterCurrent) {
+        setEditingCartId(nextMissingAfterCurrent.cartId)
+        return
+      }
+
+      setEditingCartId(null)
+      setIsCheckoutStaffFlow(false)
+
+      const remainingMissing = nextCart.filter(
+        (c) => c.product.has_commission && (!c.staff_ids || c.staff_ids.length === 0),
+      )
+
+      // Jika semua handler sudah terisi, langsung lanjut ke Konfirmasi Pembayaran
+      if (remainingMissing.length === 0) {
+        const nextPreview = calculateTransactionPreview({
+          items: nextCart.map((c) => ({
+            selling_price: Number(c.product.selling_price),
+            quantity: c.quantity,
+            discount_type: c.discount_type,
+            discount_value: c.discount_value,
+          })),
+          discount_type: orderDiscountType,
+          discount_value: orderDiscountValue,
+          tax_enabled: taxEnabled,
+          tax_rate: taxRate,
+          amount_paid: cashAmountPaid,
+        })
+
+        if (paymentMethod === 'cash' && cashAmountPaid < nextPreview.total) {
+          toast.info('Handler tersimpan. Silakan sesuaikan nominal uang tunai diterima.')
+          return
+        }
+
+        setIsConfirmModalOpen(true)
+      }
+      return
+    }
+
+    setEditingCartId(null)
   }
 
   const clearCart = () => {
     setCart([])
+    setIsMissingStaffModalOpen(false)
+    setEditingCartId(null)
+    setIsCheckoutStaffFlow(false)
     setSelectedCustomer(null)
     setOrderDiscountValue(0)
     setOrderDiscountType('percent')
     setCashAmountPaid(0)
     setShowCart(false)
+    if (activeBooking) {
+      setActiveBooking(null)
+      handledBookingParamRef.current = null
+      clearBookingQueryParam()
+    }
   }
 
-  // ── Checkout: Buka Modal Konfirmasi ───────────────────────────────────────
+  // ── Checkout: Cek Konfirmasi Handler Komisi atau Buka Konfirmasi Bayar ────
   const handleCheckout = () => {
     if (!businessId) {
       toast.error('Data bisnis tidak valid. Silakan muat ulang halaman.')
@@ -332,6 +572,11 @@ export default function POSPage() {
       return
     }
 
+    if (missingStaffItems.length > 0) {
+      setIsMissingStaffModalOpen(true)
+      return
+    }
+
     setIsConfirmModalOpen(true)
   }
 
@@ -343,6 +588,7 @@ export default function POSPage() {
       setIsProcessing(true)
 
       const payload: CreateTransactionPayload = {
+        booking_id: activeBooking?.id || null,
         customer_id: selectedCustomer?.id || null,
         payment_method: paymentMethod,
         amount_paid: paymentMethod === 'cash' ? cashAmountPaid : undefined,
@@ -591,8 +837,7 @@ export default function POSPage() {
             onUpdateQty={updateQty}
             onRemoveFromCart={removeFromCart}
             onSplitLine={splitCartLine}
-            onUpdateItemDiscount={updateItemDiscount}
-            onUpdateItemStaff={updateItemStaff}
+            onOpenEditItem={openEditCartItem}
             orderDiscountType={orderDiscountType}
             orderDiscountValue={orderDiscountValue}
             onUpdateOrderDiscount={(type, val) => {
@@ -606,6 +851,8 @@ export default function POSPage() {
             onCheckout={handleCheckout}
             isProcessing={isProcessing}
             onClear={clearCart}
+            activeBooking={activeBooking}
+            onDetachBooking={detachActiveBooking}
           />
         </aside>
       </div>
@@ -638,8 +885,7 @@ export default function POSPage() {
               onUpdateQty={updateQty}
               onRemoveFromCart={removeFromCart}
               onSplitLine={splitCartLine}
-              onUpdateItemDiscount={updateItemDiscount}
-              onUpdateItemStaff={updateItemStaff}
+              onOpenEditItem={openEditCartItem}
               orderDiscountType={orderDiscountType}
               orderDiscountValue={orderDiscountValue}
               onUpdateOrderDiscount={(type, val) => {
@@ -654,6 +900,8 @@ export default function POSPage() {
               isProcessing={isProcessing}
               onClear={clearCart}
               onClose={() => setShowCart(false)}
+              activeBooking={activeBooking}
+              onDetachBooking={detachActiveBooking}
             />
           </div>
         </div>
@@ -681,6 +929,92 @@ export default function POSPage() {
         </div>
       )}
 
+      {/* ── Modal Atur Staf & Diskon Item ───────────────────────────────────── */}
+      {(() => {
+        const editingItem = cart.find((c) => c.cartId === editingCartId)
+        if (!editingItem) return null
+        return (
+          <EditCartItemModal
+            key={editingItem.cartId}
+            isOpen={true}
+            onClose={closeEditCartItem}
+            item={editingItem}
+            staffList={staffList}
+            onSave={(staffIds, discType, discVal) =>
+              handleSaveCartItem(editingItem.cartId, staffIds, discType, discVal)
+            }
+          />
+        )
+      })()}
+
+      {/* ── Modal Peringatan Komisi Staff Belum Diisi ───────────────────────── */}
+      <Modal
+        isOpen={isMissingStaffModalOpen}
+        onClose={() => setIsMissingStaffModalOpen(false)}
+        title="Konfirmasi Komisi Staff"
+        size="sm"
+        footer={
+          <div className="flex items-center justify-between w-full gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setIsMissingStaffModalOpen(false)
+                setIsConfirmModalOpen(true)
+              }}
+            >
+              Tetap Lanjut Transaksi
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setIsMissingStaffModalOpen(false)
+                if (missingStaffItems.length > 0) {
+                  setIsCheckoutStaffFlow(true)
+                  setEditingCartId(missingStaffItems[0].cartId)
+                }
+              }}
+            >
+              Pilih Handler Dulu
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-amber-950 leading-snug">
+                  Anda yakin melanjutkan transaksi?
+                </p>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  Barang dan Jasa yang dipilih terdapat komisi staff, namun staff handler belum
+                  diisi.
+                </p>
+              </div>
+            </div>
+
+            <ul className="pl-6 list-disc text-xs font-semibold text-amber-950 space-y-0.5">
+              {missingStaffItems.map((item) => (
+                <li key={item.cartId}>
+                  {item.product.name}{' '}
+                  <span className="font-normal text-amber-800">({item.quantity}x)</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            Jika tetap dilanjutkan tanpa handler (misalnya ditangani langsung oleh Owner), transaksi
+            tetap sah namun komisi staff untuk item di atas tidak dicatat.
+          </p>
+        </div>
+      </Modal>
+
       {/* ── Modal Konfirmasi Pembayaran ───────────────────────────────────────── */}
       <Modal
         isOpen={isConfirmModalOpen}
@@ -696,7 +1030,7 @@ export default function POSPage() {
               onClick={() => setIsConfirmModalOpen(false)}
               disabled={isProcessing}
             >
-              {missingStaffItems.length > 0 ? 'Kembali Pilih Staf' : 'Periksa Kembali'}
+              Periksa Kembali
             </Button>
             <Button
               type="button"
@@ -705,38 +1039,34 @@ export default function POSPage() {
               onClick={executeCheckout}
               isLoading={isProcessing}
             >
-              {missingStaffItems.length > 0 ? 'Tetap Lanjut Bayar' : 'Ya, Sudah Benar'}
+              Ya, Sudah Benar
             </Button>
           </div>
         }
       >
         <div className="space-y-3">
-          {missingStaffItems.length > 0 ? (
-            <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
-              <div className="flex items-center gap-2 text-amber-800 font-bold text-xs">
-                <AlertTriangle size={16} className="text-amber-600 shrink-0" />
-                <span>Staf pelaksana belum dipilih!</span>
-              </div>
-              <p className="text-xs text-amber-800/90 leading-relaxed">
-                Item berkomisi berikut belum memiliki staf pelaksana (komisi tidak akan tercatat):{' '}
-                <strong className="font-semibold">
-                  {missingStaffItems.map((i) => i.product.name).join(', ')}
-                </strong>
-                .
-              </p>
-            </div>
-          ) : (
-            <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-center">
-              <p className="text-sm font-bold text-slate-800">
-                Apakah data yang dimasukkan sudah benar?
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                Periksa kembali pelanggan, jumlah item, dan nominal tagihan sebelum memproses transaksi.
-              </p>
-            </div>
-          )}
+          <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-center">
+            <p className="text-sm font-bold text-slate-800">
+              Apakah data yang dimasukkan sudah benar?
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Periksa kembali pelanggan, handler pelaksana, jumlah item, dan nominal tagihan sebelum
+              memproses transaksi.
+            </p>
+          </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 text-xs">
+            {activeBooking && (
+              <div className="flex justify-between text-indigo-700 pb-1.5 border-b border-slate-200/80">
+                <span className="flex items-center gap-1 font-semibold">
+                  <CalendarCheck size={13} /> Jadwal Booking
+                </span>
+                <span className="font-bold">
+                  {normalizeSlotTime(activeBooking.slot_time)} WIB
+                </span>
+              </div>
+            )}
+
             <div className="flex justify-between text-slate-600">
               <span>Pelanggan</span>
               <span className="font-semibold text-slate-800 truncate max-w-[150px]">
@@ -788,6 +1118,124 @@ export default function POSPage() {
               <span className="text-base font-black text-indigo-700">{formatIDR(preview.total)}</span>
             </div>
           </div>
+        </div>
+      </Modal>
+
+      {/* ── Modal Konfirmasi Ganti Keranjang dengan Jadwal Booking ───────────── */}
+      <Modal
+        isOpen={Boolean(pendingReplaceBooking)}
+        onClose={() => {
+          setPendingReplaceBooking(null)
+          clearBookingQueryParam()
+        }}
+        title="Ganti Isi Keranjang?"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPendingReplaceBooking(null)
+                clearBookingQueryParam()
+              }}
+            >
+              Pertahankan Keranjang
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                if (pendingReplaceBooking) {
+                  applyBookingToCart(
+                    pendingReplaceBooking.booking,
+                    pendingReplaceBooking.customer,
+                  )
+                }
+                setPendingReplaceBooking(null)
+              }}
+            >
+              Ya, Muat Booking
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-600 leading-relaxed">
+          Keranjang kasir saat ini masih berisi item. Ganti isi keranjang dengan jadwal booking atas
+          nama{' '}
+          <strong className="text-slate-900">
+            {pendingReplaceBooking?.booking.customer_name_snapshot}
+          </strong>{' '}
+          (
+          {pendingReplaceBooking
+            ? `${formatBookingDateID(pendingReplaceBooking.booking.booking_date)} • ${normalizeSlotTime(pendingReplaceBooking.booking.slot_time)} WIB`
+            : ''}
+          )?
+        </p>
+      </Modal>
+
+      {/* ── Modal Blokir Jadwal Booking jika Ada Komisi Belum Diatur ────────── */}
+      <Modal
+        isOpen={Boolean(blockedBookingCommissionModal)}
+        onClose={() => setBlockedBookingCommissionModal(null)}
+        title="Komisi Layanan Belum Diatur"
+        size="sm"
+        footer={
+          <div className="flex items-center justify-between w-full gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setBlockedBookingCommissionModal(null)
+                navigate('/pos/bookings')
+              }}
+            >
+              Kembali ke Jadwal
+            </Button>
+            {isOwner && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<SlidersHorizontal size={14} />}
+                onClick={() => {
+                  setBlockedBookingCommissionModal(null)
+                  navigate('/pos/commissions')
+                }}
+              >
+                Buka Pengaturan Komisi
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-amber-950 leading-snug">
+                  Jadwal belum dapat dimuat ke keranjang
+                </p>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  Jadwal booking atas nama{' '}
+                  <strong>{blockedBookingCommissionModal?.customerName}</strong> memuat layanan
+                  berkomisi yang nominal & bobot pembagiannya belum diatur:
+                </p>
+              </div>
+            </div>
+
+            <ul className="pl-6 list-disc text-xs font-semibold text-amber-950 space-y-0.5">
+              {blockedBookingCommissionModal?.blockedNames.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {isOwner
+              ? 'Agar tagihan pelanggan tidak selisih/kurang item, atur komisi layanan di atas terlebih dahulu di menu Komisi lalu klik Proses ke Kasir kembali.'
+              : 'Hubungi Owner untuk melengkapi pengaturan komisi layanan di atas di menu Komisi sebelum memproses pembayaran jadwal ini.'}
+          </p>
         </div>
       </Modal>
 

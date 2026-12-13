@@ -47,7 +47,13 @@ export default function CartItemRow({
       : originalSubtotal)
 
   return (
-    <div className="p-3 bg-white rounded-xl border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all space-y-2">
+    <div
+      className={`p-3 bg-white rounded-xl border shadow-2xs transition-all space-y-2 ${
+        needsStaffAttention
+          ? 'border-amber-300 bg-amber-50/20 hover:border-amber-400'
+          : 'border-slate-200/80 hover:border-slate-300'
+      }`}
+    >
       {/* ── Baris Atas: Info Item & Stepper Kuantitas ───────────────────────── */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
@@ -134,12 +140,12 @@ export default function CartItemRow({
               onClick={onOpenEdit}
               className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
                 needsStaffAttention
-                  ? 'font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100'
+                  ? 'font-bold bg-amber-100/80 text-amber-800 border border-amber-300 hover:bg-amber-200/70'
                   : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50/60'
               }`}
             >
               <SlidersHorizontal size={11} />
-              <span>{needsStaffAttention ? '+ Pilih Staf' : '+ Staf / Diskon'}</span>
+              <span>{needsStaffAttention ? '+ Pilih Handler' : '+ Staf / Diskon'}</span>
             </button>
           )}
 

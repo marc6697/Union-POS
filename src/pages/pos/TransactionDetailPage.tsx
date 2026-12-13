@@ -14,6 +14,7 @@ import {
   Wrench,
   AlertCircle,
   Printer,
+  CalendarCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import POSHeader from '../../components/POSHeader'
@@ -106,8 +107,12 @@ export default function TransactionDetailPage() {
     try {
       setIsVoiding(true)
       setVoidError(null)
-      await voidTransaction(id, trimmedReason)
-      toast.success('Transaksi berhasil dibatalkan (void). Stok produk telah dikembalikan.')
+      const voided = await voidTransaction(id, trimmedReason)
+      toast.success(
+        voided.booking_id || transaction?.booking_id
+          ? 'Transaksi dibatalkan (void). Jadwal booking terkait dikembalikan ke status Terjadwal.'
+          : 'Transaksi berhasil dibatalkan (void). Stok produk telah dikembalikan.',
+      )
       setIsVoidModalOpen(false)
       setVoidReason('')
       await loadDetail()
@@ -168,9 +173,21 @@ export default function TransactionDetailPage() {
                   )
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {transaction ? formatDateTimeWIB(transaction.transaction_date) : 'Memuat data...'}
-              </p>
+              <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                <p className="text-xs text-slate-500">
+                  {transaction ? formatDateTimeWIB(transaction.transaction_date) : 'Memuat data...'}
+                </p>
+                {transaction?.booking_id && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pos/bookings')}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold hover:bg-indigo-100 transition-colors cursor-pointer"
+                  >
+                    <CalendarCheck size={11} />
+                    <span>Lihat Jadwal Booking</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

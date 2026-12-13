@@ -36,19 +36,19 @@ export default function POSHeader({
           {onMenuClick && (
             <button
               onClick={onMenuClick}
-              className="p-2 -ml-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               aria-label="Buka menu"
             >
               <Menu size={20} />
             </button>
           )}
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
+            <div className="lg:hidden w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
               <ShoppingBag size={18} className="text-white" />
             </div>
-            <div className="leading-tight min-w-0">
+            {/* <div className="leading-tight min-w-0">
               <div className="flex items-center gap-2">
-                <p className="font-bold text-slate-900 text-sm">Union POS</p>
+                <p className="lg:hidden font-bold text-slate-900 text-sm">Union POS</p>
                 {businessName && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 max-w-[130px] sm:max-w-[200px] truncate">
                     {businessName}
@@ -56,7 +56,7 @@ export default function POSHeader({
                 )}
               </div>
               {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
-            </div>
+            </div> */}
           </div>
         </div>
 

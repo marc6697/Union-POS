@@ -137,3 +137,19 @@ export async function deleteCustomer(id: string): Promise<void> {
 
   if (error) throw new Error(error.message)
 }
+
+export async function fetchCustomerById(
+  businessId: string,
+  customerId: string,
+): Promise<Customer | null> {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('id', customerId)
+    .is('deleted_at', null)
+    .maybeSingle()
+
+  if (error) throw new Error(error.message)
+  return (data as Customer | null) ?? null
+}

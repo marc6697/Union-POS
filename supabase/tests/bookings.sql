@@ -20,6 +20,7 @@ declare
   v_staff_a uuid := gen_random_uuid();
   v_cust_a uuid := gen_random_uuid();
   v_svc_public uuid := gen_random_uuid();
+  v_svc_unconf_comm uuid := gen_random_uuid();
   v_svc_private uuid := gen_random_uuid();
   v_prod_public uuid := gen_random_uuid();
 
@@ -83,6 +84,11 @@ begin
     (
       v_svc_public, v_biz_a, 'Haircut & Styling', 'service', 150000, 15000, false, 0,
       true, 'percent', 10, 60, 40, 50, 25, 25,
+      true, true
+    ),
+    (
+      v_svc_unconf_comm, v_biz_a, 'Creambath Komisi Belum Diatur', 'service', 120000, 12000, false, 0,
+      true, null, null, null, null, null, null, null,
       true, true
     ),
     (
@@ -274,6 +280,20 @@ begin
     v_error_caught := true;
   end;
   assert v_error_caught, 'Item bertipe product harus ditolak saat save_booking';
+
+  -- Layanan berkomisi yang bobot komisinya belum diatur harus ditolak saat save_booking
+  v_error_caught := false;
+  begin
+    perform public.save_booking(jsonb_build_object(
+      'booking_date', to_char(v_test_date, 'YYYY-MM-DD'),
+      'slot_time', '13:00',
+      'customer_phone', '081277778888',
+      'items', jsonb_build_array(jsonb_build_object('product_id', v_svc_unconf_comm, 'quantity', 1))
+    ));
+  exception when others then
+    v_error_caught := true;
+  end;
+  assert v_error_caught, 'Layanan berkomisi yang belum diatur bobotnya harus ditolak saat save_booking';
 
   -- AC-16: Booking #1 memakai format nomor '+62 812 7777 8888' -> wajib menautkan ke v_cust_a (tanpa duplikat)
   v_booking_1 := public.save_booking(jsonb_build_object(

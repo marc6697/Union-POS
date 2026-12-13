@@ -15,6 +15,13 @@
   }
 }
 
+/* Desktop: beri ruang untuk sidebar navigasi fixed (w-64) pada halaman POS */
+@media (min-width: 1024px) {
+  #root:has([data-pos-sidebar]) {
+    padding-left: 16rem;
+  }
+}
+
 /* Hide scrollbar but keep scroll functionality */
 .scrollbar-none {
   -ms-overflow-style: none;

@@ -13,6 +13,7 @@ import {
   Printer,
   Receipt,
   CalendarClock,
+  CalendarCheck,
   ChevronDown,
   LogOut,
   X,
@@ -36,6 +37,7 @@ interface NavItem {
   icon: React.ComponentType<{ size?: number; className?: string }>
   path: string
   ownerOnly?: boolean
+  requiresBookingFeature?: boolean
   children?: NavSubItem[]
 }
 
@@ -44,6 +46,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Transaksi',
     icon: ReceiptText,
     path: '/pos',
+  },
+  {
+    label: 'Jadwal Treatment',
+    icon: CalendarCheck,
+    path: '/pos/bookings',
+    requiresBookingFeature: true,
   },
   {
     label: 'Riwayat Transaksi',
@@ -125,8 +133,6 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
   const [settingsOpenOverride, setSettingsOpenOverride] = useState<boolean | null>(null)
   const isSettingsExpanded = settingsOpenOverride ?? isOnSettingsRoute
 
-  if (!isOpen) return null
-
   const isOwnerOrSuperadmin = user?.role === 'owner' || user?.role === 'superadmin'
 
   const handleLogout = () => {
@@ -135,31 +141,26 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
     navigate('/login', { replace: true })
   }
 
-  return (
-    <div className="fixed inset-0 z-50">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-      />
-
-      {/* Drawer */}
-      <div className="fixed inset-y-0 left-0 w-72 max-w-[80vw] bg-white shadow-xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
+  // Konten navigasi dipakai bersama oleh sidebar desktop (fixed) dan drawer mobile
+  const renderNavContent = (isDesktop: boolean) => (
+    <>
         {/* Drawer Header */}
-        <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="h-14 shrink-0 px-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 bg-indigo-600 rounded-lg flex items-center justify-center">
               <ShoppingBag size={16} className="text-white" />
             </div>
             <span className="font-bold text-slate-900 text-sm">Union POS</span>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
-            aria-label="Tutup menu"
-          >
-            <X size={18} />
-          </button>
+          {!isDesktop && (
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+              aria-label="Tutup menu"
+            >
+              <X size={18} />
+            </button>
+          )}
         </div>
 
         {/* User Profile summary */}
@@ -181,7 +182,11 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
 
         {/* Navigation Links */}
         <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.filter((item) => !item.ownerOnly || isOwnerOrSuperadmin).map((item) => {
+          {NAV_ITEMS.filter((item) => {
+            if (item.ownerOnly && !isOwnerOrSuperadmin) return false
+            if (item.requiresBookingFeature && !bookingFeatureEnabled) return false
+            return true
+          }).map((item) => {
             const Icon = item.icon
 
             if (item.children && item.children.length > 0) {
@@ -294,7 +299,32 @@ export default function NavigationDrawer({ isOpen, onClose }: NavigationDrawerPr
             <span>Keluar</span>
           </button>
         </div>
-      </div>
-    </div>
+    </>
+  )
+
+  return (
+    <>
+      {/* Sidebar Desktop (selalu tampil, fixed) — layar ≥ lg */}
+      <aside
+        data-pos-sidebar
+        aria-label="Navigasi utama"
+        className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex-col"
+      >
+        {renderNavContent(true)}
+      </aside>
+
+      {/* Drawer Mobile/Tablet (hamburger) — layar < lg */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+            onClick={onClose}
+          />
+          <div className="fixed inset-y-0 left-0 w-72 max-w-[80vw] bg-white shadow-xl flex flex-col z-10 animate-in slide-in-from-left duration-200">
+            {renderNavContent(false)}
+          </div>
+        </div>
+      )}
+    </>
   )
 }
